@@ -77,6 +77,16 @@ three details that can change between versions.
 3. Read the width of `#price-window` to size the native panel. A mutation observer reports when EE2 closes
    its price window. Dismissing the native panel releases the web view and its connection.
 
+EE2 1.0.101 hides unique stats with no roll bounds. When the English panel reports an empty list for
+a unique, the wrapper clicks **Hidden** once. That toggle replaces the visible list, so leave it off
+when any filters are already visible. This does not select stats or invent ranges.
+
+The same EE2 version reads its optional currency overview by looking for the closing braces of a
+nested sparkline. On Standard, an Exalted Orb record with a null price and no sparkline caused it to
+parse two adjacent records as one and discard a valid trade result. The embedded client now excludes
+incomplete rows from its own `overviewData.json` response. Trade search, listing responses and EE2's
+installed files are untouched. Recheck this workaround when upgrading EE2.
+
 If copying works but the panel fails, check EE2's local client and these selectors first. Use the live test
 below after updating EE2 or changing the advanced item format.
 
@@ -89,7 +99,9 @@ swift test -c release
 ```
 
 It covers shortcut matching, permission states, eligible window titles, synthetic tooltips, real screenshots,
-parsing and both text formats. Two system tests are opt-in. To test EE2, start it in English on a Mac
+parsing and both text formats. [EE2ClientTests](../Tests/EE2OnGeForceNOWTests/EE2ClientTests.swift)
+use a detached web view with local data to test unique filters and incomplete price records.
+Two system tests are opt-in. To test EE2, start it in English on a Mac
 with a graphical session, then run
 
 ```sh

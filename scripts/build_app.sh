@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 
 NAME="EE2 on GeForce NOW"
 PRODUCT=EE2OnGeForceNOW
+VERSION=0.2.1
 SCRATCH="$HOME/Library/Caches/$PRODUCT/build"
 APP="$HOME/Applications/$NAME.app"
 # Keep the prior bundle ID so builds signed with the same certificate can retain grants.
@@ -16,7 +17,7 @@ BUNDLE_ID="io.github.poepricecheck"
 if [[ "${1:-}" == "--refresh-data" ]]; then
   mkdir -p .cache
   for data in items stats; do
-    curl -fsS -A "EE2OnGeForceNOW/0.2 (macOS OCR)" -o ".cache/$data.json" "https://www.pathofexile.com/api/trade2/data/$data"
+    curl -fsS -A "EE2OnGeForceNOW/$VERSION (macOS OCR)" -o ".cache/$data.json" "https://www.pathofexile.com/api/trade2/data/$data"
   done
   curl -fsS -o .cache/bases.json https://repoe-fork.github.io/poe2/base_items.min.json
   python3 -I tools/ocr_data.py .cache/items.json .cache/stats.json .cache/bases.json > .cache/poe2.json
@@ -45,7 +46,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>$NAME</string>
   <key>CFBundleExecutable</key><string>$PRODUCT</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.2</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$(date -r "$BIN" +%Y%m%d%H%M)</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>

@@ -135,15 +135,13 @@ public struct ItemTextFormatter: Sendable {
     func canonicalText(_ raw: String) -> String {
         let text = TextUtil.clean(raw)
         guard let stat = data.matchStat(text) else { return text }
-        // EE2 1.0.101 uses the renamed trade stat. The bundled game data still
-        // calls the same stat "Double Stun Threshold while Shield is Raised".
-        if style == .advanced, stat == "Double Stun Threshold while Shield is Raised" {
+        if style == .advanced, stat == GameData.legacyBlock {
             return "Stun Threshold is Doubled while Blocking"
         }
         var template = stat.replacingOccurrences(of: " \n", with: "\n")
-        // "reduced"/"less"/"fewer" lines match the opposite stat's template: put their own word back.
+        // Keep the direction of the roll, e.g. "Lose" and "Recover" share a trade stat.
         let lowerKey = TextUtil.templateKey(text)
-        for (own, other) in [("reduced", "increased"), ("less", "more"), ("fewer", "additional")]
+        for (own, other) in TextUtil.inverseWords
         where lowerKey.contains(own) && !template.lowercased().contains(own) {
             guard let r = template.range(of: other, options: .caseInsensitive) else { return text }
             let word = template[r].first?.isUppercase == true ? own.prefix(1).uppercased() + own.dropFirst() : own
@@ -151,6 +149,10 @@ public struct ItemTextFormatter: Sendable {
         }
         let ns = text as NSString
         let tokens = Self.numberRegex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
+        // Fixed numbers also occupy a position in the OCR text, e.g. "#% to Block
+        // chance per 10% of maximum Mana you have". Preserve both numbers in order.
+        template = Self.numberRegex.stringByReplacingMatches(
+            in: template, range: NSRange(template.startIndex..., in: template), withTemplate: "#")
         let slots = template.filter { $0 == "#" }.count
         guard slots == tokens.count, template.components(separatedBy: "\n").count == text.components(separatedBy: "\n").count
         else { return text }

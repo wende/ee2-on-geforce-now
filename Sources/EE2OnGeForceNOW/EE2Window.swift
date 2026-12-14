@@ -59,6 +59,8 @@ final class EE2Window: NSPanel, WKNavigationDelegate {
         guard Self.client?.processIdentifier == pid else { throw WindowError.unavailable }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        config.userContentController.addUserScript(WKUserScript(
+            source: Self.priceFeed, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController.add(CloseHandler(self), name: "priceClosed")
         let view = FirstMouseWebView(frame: contentLayoutRect, configuration: config)
         view.navigationDelegate = self
@@ -108,7 +110,36 @@ final class EE2Window: NSPanel, WKNavigationDelegate {
         throw WindowError.notReady
     }
 
-    private static let paste = """
+    // EE2 1.0.101 looks for "}}" to end each price record. If the optional
+    // sparkline is missing it parses two rows as one, losing even valid listings.
+    // Only filter incomplete overview rows. The trade API responses pass through.
+    static let priceFeed = """
+        (() => {
+            const fetch = window.fetch.bind(window);
+            window.fetch = async (...args) => {
+                const response = await fetch(...args);
+                const path = args[0];
+                if (!response.ok || typeof path !== 'string' ||
+                    !path.startsWith('/proxy/api.exiledexchange2.dev/proxy/') ||
+                    !path.endsWith('/overviewData.json')) return response;
+                const data = await response.clone().json().catch(() => null);
+                if (!Array.isArray(data?.itemOverviews)) return response;
+                let changed = false;
+                for (const group of data.itemOverviews) {
+                    if (!Array.isArray(group?.lines)) continue;
+                    const valid = group.lines.filter(line => Number.isFinite(line?.primaryValue) &&
+                        Array.isArray(line.sparkline?.data));
+                    if (valid.length < group.lines.length) {
+                        group.lines = valid;
+                        changed = true;
+                    }
+                }
+                return changed ? Response.json(data) : response;
+            };
+        })();
+        """
+
+    static let paste = """
         const input = document.querySelector('#overlay-window textarea[placeholder][rows="1"]');
         const panel = document.getElementById('price-window');
         if (!input || !panel) return 0;
@@ -116,6 +147,15 @@ final class EE2Window: NSPanel, WKNavigationDelegate {
         input.dispatchEvent(new Event('input', { bubbles: true }));
         await Promise.resolve();
         if (!panel.offsetWidth) throw new Error('EE2 did not open the price check');
+        // Without roll ranges, EE2 treats unique stats as fixed. Reveal them
+        // only for an empty list. The Hidden switch replaces the visible list.
+        if (item.split('\\n', 2).includes('Rarity: Unique') &&
+            panel.innerText.includes('No relevant stats were found')) {
+            const hidden = [...panel.querySelectorAll('button')].find(button =>
+                button.textContent.trim() === 'Hidden' && button.querySelector('.fa-toggle-off'));
+            hidden?.click();
+            await Promise.resolve();
+        }
         if (!panel.dataset.watchingClose) {
             panel.dataset.watchingClose = '1';
             new MutationObserver(() => {

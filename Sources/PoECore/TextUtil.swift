@@ -1,6 +1,10 @@
 import Foundation
 
 enum TextUtil {
+    // The trade dictionary lists one direction for some modifiers.
+    static let inverseWords = [("reduced", "increased"), ("less", "more"),
+                               ("fewer", "additional"), ("lose ", "recover ")]
+
     private static let numberRegex = try! NSRegularExpression(pattern: #"[+\-]?\d+(?:[.,]\d+)?"#)
 
     /// Cleans OCR output: unifies quotes/dashes, collapses whitespace.

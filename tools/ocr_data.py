@@ -7,6 +7,7 @@ import sys
 ITEM_CLASSES = {
     "Body Armour": "Body Armours", "Helmet": "Helmets", "Gloves": "Gloves",
     "Boots": "Boots", "Shield": "Shields", "Buckler": "Bucklers",
+    "TowerShield": "Shields", "Targe": "Shields", "CrestShield": "Shields",
     "Focus": "Foci", "Quiver": "Quivers",
     "Amulet": "Amulets", "Ring": "Rings", "Belt": "Belts",
     "One Hand Mace": "One Hand Maces", "Two Hand Mace": "Two Hand Maces",

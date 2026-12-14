@@ -93,6 +93,11 @@ An exclamation mark beside the dollar sign means the keyboard listener or screen
 4. To check copying, hover the item again and press **Control+C**. After **Copied item**, switch to TextEdit and paste
    with **Command+V**. You should see the item name, rarity and modifiers.
 
+For **unique items**, EE2 can search by name and base immediately. **Stats ignored** means the current
+search has no stat filters selected. If EE2 hides every roll, the wrapper opens **Hidden** for you.
+Select the rolls you want to compare and set their limits. EE2 may show a combined stat such as total
+mana. Control+C gives you the individual lines from the tooltip.
+
 ## Troubleshooting
 
 | Symptom | What to check |
@@ -101,6 +106,7 @@ An exclamation mark beside the dollar sign means the keyboard listener or screen
 | The shortcut time changed but nothing appeared | Run **Test Screen Recording…**. If it works, check the frontmost stream title for “GeForce NOW” and either “Path of Exile 2” or “Path of Exile II”. The launcher alone won't trigger a check. |
 | Screen Recording blocked | Follow [Restore access after a rebuild](#restore-access-after-a-rebuild), even if the switch is on. |
 | Copy works but the panel won't open | Start or restart EE2, wait for it to finish loading and try **Open in Browser** in EE2. The wrapper uses that local interface. No extra EE2 hotkey is required. |
+| Trade site request failed with a JSON parse error | Update the wrapper to 0.2.1 or later. It skips incomplete currency estimates that can break listing display in EE2 1.0.101. If the error persists, check the selected league and try **Retry**. |
 | Unrecognized item or incorrect rolls | Wait for the stream to sharpen and keep the tooltip visible. Compare the copied text with the tooltip. OCR can miss digits, especially on compressed frames. |
 | Missing OCR dictionary | Run the install script and open the installed `.app`. Running the Swift executable directly skips the bundled dictionary. |
 

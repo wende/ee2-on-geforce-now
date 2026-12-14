@@ -59,6 +59,56 @@ final class ItemTextTests: XCTestCase {
         XCTAssertTrue(text!.hasSuffix("--------\nCorrupted\n"))
     }
 
+    func testStoneOfLazhwar() throws {
+        // Normal hover, without advanced roll ranges. The last two lines have
+        // a fixed numeric threshold and the inverse of the trade stat "Recover".
+        let item = TestData.parser.parse(TestData.lines("""
+        STONE OF LAZHWAR
+        LAPIS AMULET
+        --------
+        AMULET
+        REQUIRES: LEVEL 8
+        --------
+        +10 TO INTELLIGENCE
+        --------
+        +80 TO MAXIMUM MANA
+        19% INCREASED CAST SPEED
+        22% INCREASED MANA COST EFFICIENCY
+        +5% TO BLOCK CHANCE PER 10% OF MAXIMUM MANA YOU HAVE
+        LOSE 10% OF YOUR MAXIMUM MANA WHEN YOU BLOCK
+        """))
+        let ee2 = ItemTextFormatter(data: TestData.gameData, style: .advanced)
+        XCTAssertTrue(ee2.recognizes(item))
+        XCTAssertEqual(ee2.format(item), """
+        Item Class: Amulets
+        Rarity: Unique
+        Stone of Lazhwar
+        Lapis Amulet
+        --------
+        Requires: Level 8
+        --------
+        { Implicit Modifier }
+        +10 to Intelligence
+        --------
+        { Unique Modifier }
+        +80 to maximum Mana
+        { Unique Modifier }
+        19% increased Cast Speed
+        { Unique Modifier }
+        22% increased Mana Cost Efficiency
+        { Unique Modifier }
+        +5% to Block chance per 10% of maximum Mana you have
+        { Unique Modifier }
+        Lose 10% of your maximum Mana when you Block
+
+        """)
+        let plain = try XCTUnwrap(formatter.format(item))
+        XCTAssertTrue(plain.contains("+10 to Intelligence (implicit)"))
+        XCTAssertTrue(plain.hasSuffix("Lose 10% of your maximum Mana when you Block\n"))
+        XCTAssertEqual(formatter.canonicalText("RECOVER 4% OF YOUR MAXIMUM MANA WHEN YOU BLOCK"),
+                       "Recover 4% of your maximum Mana when you Block")
+    }
+
     func testOCRTyposFixedFromTemplate() {
         XCTAssertEqual(formatter.canonicalText("+97 to maxirnum Life"), "+97 to maximum Life")
         XCTAssertEqual(formatter.canonicalText("+38% to Fire Resistanse"), "+38% to Fire Resistance")

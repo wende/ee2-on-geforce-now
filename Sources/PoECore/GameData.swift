@@ -15,6 +15,9 @@ public final class GameData: Sendable {
     private let templates: [String: String]
     private let keysByLength: [Int: [(key: String, slots: Int)]]
 
+    // Older tooltips, including Dionadair, still need to match after a dictionary refresh.
+    static let legacyBlock = "Double Stun Threshold while Shield is Raised"
+
     var uniqueBases: [String: [String]] { words.uniques }
     var gemNames: Set<String> { words.gems }
     var currencyNames: Set<String> { words.currencies }
@@ -32,7 +35,7 @@ public final class GameData: Sendable {
         longestFirst = bases.map { (" " + $0.key + " ", $0.value) }.sorted { $0.1.count > $1.1.count }
 
         // A multi-line modifier is sometimes recognised as just its first row.
-        var byKey: [String: String] = [:]
+        var byKey = [TextUtil.templateKey(Self.legacyBlock): Self.legacyBlock]
         for text in words.templates {
             let key = TextUtil.templateKey(text)
             if !key.isEmpty, byKey[key] == nil { byKey[key] = text }
@@ -77,8 +80,7 @@ public final class GameData: Sendable {
     func matchStat(_ line: String) -> String? {
         let key = TextUtil.templateKey(TextUtil.clean(line))
         if let hit = templates[key] { return hit }
-        for (lower, higher) in [("reduced", "increased"), ("less", "more"), ("fewer", "additional")]
-            where key.contains(lower) {
+        for (lower, higher) in TextUtil.inverseWords where key.contains(lower) {
             if let hit = templates[key.replacingOccurrences(of: lower, with: higher)] { return hit }
         }
         let slots = key.filter { $0 == "#" }.count
