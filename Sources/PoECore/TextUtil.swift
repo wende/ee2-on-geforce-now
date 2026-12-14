@@ -1,10 +1,10 @@
 import Foundation
 
-public enum TextUtil {
+enum TextUtil {
     private static let numberRegex = try! NSRegularExpression(pattern: #"[+\-]?\d+(?:[.,]\d+)?"#)
 
     /// Cleans OCR output: unifies quotes/dashes, collapses whitespace.
-    public static func clean(_ s: String) -> String {
+    static func clean(_ s: String) -> String {
         var t = s
         for (a, b) in [("\u{2019}", "'"), ("\u{2018}", "'"), ("\u{201C}", "\""), ("\u{201D}", "\""),
                        ("\u{2013}", "-"), ("\u{2014}", "-"), ("\u{2212}", "-"), ("\u{00A0}", " ")] {
@@ -15,7 +15,7 @@ public enum TextUtil {
     }
 
     /// All numbers in the line, signs kept ("+12%" -> 12, "-5" -> -5).
-    public static func numbers(in s: String) -> [Double] {
+    static func numbers(in s: String) -> [Double] {
         let ns = s as NSString
         return numberRegex.matches(in: s, range: NSRange(location: 0, length: ns.length)).compactMap {
             Double(ns.substring(with: $0.range).replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "+", with: ""))
@@ -24,13 +24,13 @@ public enum TextUtil {
 
     /// Replaces every number (and its sign) with "#", lowercases and strips punctuation that
     /// OCR tends to get wrong, so a tooltip line and a trade stat template compare equal.
-    public static func templateKey(_ s: String) -> String {
+    static func templateKey(_ s: String) -> String {
         let ns = s as NSString
         let replaced = numberRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: ns.length), withTemplate: "#")
         return normalize(replaced)
     }
 
-    public static func normalize(_ s: String) -> String {
+    static func normalize(_ s: String) -> String {
         var out = ""
         var lastSpace = false
         for ch in clean(s).lowercased() {
@@ -47,7 +47,7 @@ public enum TextUtil {
     }
 
     /// Levenshtein similarity in 0...1.
-    public static func similarity(_ a: String, _ b: String) -> Double {
+    static func similarity(_ a: String, _ b: String) -> Double {
         if a == b { return 1 }
         let x = Array(a.utf8), y = Array(b.utf8)
         if x.isEmpty || y.isEmpty { return 0 }

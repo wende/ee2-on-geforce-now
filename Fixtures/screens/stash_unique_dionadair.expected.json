@@ -1,1 +1,13 @@
-{"baseType":"Splintered Tower Shield","cursor":[718,1143],"minMods":4,"name":"Dionadair","rarity":"unique"}
+{
+  "baseType": "Splintered Tower Shield",
+  "cursor": [
+    718,
+    1143
+  ],
+  "minMods": 4,
+  "name": "Dionadair",
+  "rarity": "unique",
+  "itemLines": [
+    "Stun Threshold is Doubled while Blocking"
+  ]
+}

@@ -1,183 +1,95 @@
 import Foundation
 
-public struct TradeStat: Codable, Sendable, Hashable {
-    public let id: String      // e.g. "explicit.stat_3299347043"
-    public let text: String    // e.g. "# to maximum Life"
-    public let type: String    // explicit / implicit / rune / pseudo ...
+/// Local spellings for correcting OCR. Pricing and trade filters belong to EE2.
+public final class GameData: Sendable {
+    private struct Vocabulary: Decodable {
+        let bases: [String: String]
+        let uniques: [String: [String]]
+        let gems, currencies, other, enchants: Set<String>
+        let templates: [String]
+    }
 
-    public var isLocal: Bool { text.contains("(Local)") }
-    /// Numeric hash shared by the same stat across explicit/implicit/etc.
-    public var hash: String { id.split(separator: ".").last.map(String.init) ?? id }
-}
+    private let words: Vocabulary
+    private let bases, uniques: [String: String]
+    private let longestFirst: [(normalized: String, name: String)]
+    private let templates: [String: String]
+    private let keysByLength: [Int: [(key: String, slots: Int)]]
 
-public struct StatMatch: Sendable, Equatable {
-    public let stat: TradeStat
-    public let values: [Double]
-    public let score: Double
-}
+    var uniqueBases: [String: [String]] { words.uniques }
+    var gemNames: Set<String> { words.gems }
+    var currencyNames: Set<String> { words.currencies }
 
-/// Static game/trade data: base types, unique names, trade stat templates.
-public final class GameData: @unchecked Sendable {
-    public let game: Game
-    public let baseCategories: [String: String]
-    public let uniqueBases: [String: [String]]      // unique name -> base types
-    public let gemNames: Set<String>
-    public let currencyNames: Set<String>
-    public let pseudoStats: [String: TradeStat]     // id -> stat
-
-    private var statsByKey: [String: [TradeStat]] = [:]
-    private var keysByLength: [Int: [(key: String, hashes: Int)]] = [:]
-    private let baseNamesSorted: [(normalized: String, name: String)]
-    private let normalizedBases: [String: String]   // normalized -> real name
-    private let normalizedUniques: [String: String]
-
-    public init(directory: URL, game: Game = .poe2) throws {
-        self.game = game
-        let dec = JSONDecoder()
-        baseCategories = try dec.decode([String: String].self, from: Data(contentsOf: directory.appendingPathComponent("base_items.json")))
-
-        struct ItemsFile: Decodable {
-            struct Group: Decodable {
-                struct Entry: Decodable { let type: String; let name: String?; let flags: [String: Bool]? }
-                let id: String; let entries: [Entry]
-            }
-            let result: [Group]
+    public init(directory: URL) throws {
+        let file = directory.appendingPathComponent("poe2.json")
+        let words = try JSONDecoder().decode(Vocabulary.self, from: Data(contentsOf: file))
+        self.words = words
+        let names = Set(words.bases.keys).union(words.gems).union(words.currencies).union(words.other)
+        func index(_ names: [String]) -> [String: String] {
+            Dictionary(names.map { (TextUtil.normalize($0), $0) }, uniquingKeysWith: { first, _ in first })
         }
-        let items = try dec.decode(ItemsFile.self, from: Data(contentsOf: directory.appendingPathComponent("items.json")))
-        var uniques: [String: [String]] = [:]
-        var gems = Set<String>()
-        var currency = Set<String>()
-        var allTypes = Set(baseCategories.keys)
-        for g in items.result {
-            for e in g.entries {
-                if let n = e.name, e.flags?["unique"] == true { uniques[n, default: []].append(e.type) }
-                if g.id == "gem" { gems.insert(e.type) }
-                if g.id == "currency" { currency.insert(e.type) }
-                // PoE 1: divination cards and fragments/scarabs are priced like currency (poe.ninja exchange).
-                if game == .poe1, e.name == nil, g.id == "card" || (g.id == "map" && !e.type.hasSuffix(" Map")) {
-                    currency.insert(e.type)
-                }
-                if e.name == nil { allTypes.insert(e.type) }
+        bases = index(names.sorted())
+        uniques = index(words.uniques.keys.sorted())
+        longestFirst = bases.map { (" " + $0.key + " ", $0.value) }.sorted { $0.1.count > $1.1.count }
+
+        // A multi-line modifier is sometimes recognised as just its first row.
+        var byKey: [String: String] = [:]
+        for text in words.templates {
+            let key = TextUtil.templateKey(text)
+            if !key.isEmpty, byKey[key] == nil { byKey[key] = text }
+            if let newline = text.firstIndex(of: "\n") {
+                let first = TextUtil.templateKey(String(text[..<newline]))
+                if !first.isEmpty, byKey[first] == nil { byKey[first] = text }
             }
         }
-        uniqueBases = uniques
-        gemNames = gems
-        currencyNames = currency
-        baseNamesSorted = allTypes.sorted { $0.count > $1.count }.map { (" " + TextUtil.normalize($0) + " ", $0) }
-        normalizedBases = Dictionary(allTypes.map { (TextUtil.normalize($0), $0) }, uniquingKeysWith: { a, _ in a })
-        normalizedUniques = Dictionary(uniques.keys.map { (TextUtil.normalize($0), $0) }, uniquingKeysWith: { a, _ in a })
-
-        struct StatsFile: Decodable {
-            struct Group: Decodable { let id: String; let entries: [TradeStat] }
-            let result: [Group]
-        }
-        let stats = try dec.decode(StatsFile.self, from: Data(contentsOf: directory.appendingPathComponent("stats.json")))
-        var pseudo: [String: TradeStat] = [:]
-        for g in stats.result {
-            for s in g.entries {
-                if g.id == "pseudo" { pseudo[s.id] = s; continue }
-                let text = s.text.replacingOccurrences(of: "(Local)", with: "")
-                var keys = [TextUtil.templateKey(text)]
-                // Multi-line templates: also index the first line on its own.
-                if let first = text.components(separatedBy: "\n").first, text.contains("\n") {
-                    keys.append(TextUtil.templateKey(first))
-                }
-                for key in keys where !key.isEmpty { statsByKey[key, default: []].append(s) }
-            }
-        }
-        pseudoStats = pseudo
-        for k in statsByKey.keys { keysByLength[k.count, default: []].append((k, k.filter { $0 == "#" }.count)) }
+        templates = byKey
+        keysByLength = Dictionary(grouping: byKey.keys.sorted().map { ($0, $0.filter { $0 == "#" }.count) },
+                                  by: { $0.0.count })
     }
 
-    public func category(forBase base: String) -> String? { baseCategories[base] }
+    func itemClass(for base: String) -> String? { words.bases[base] }
+    func isEnchant(_ template: String) -> Bool { words.enchants.contains(template) }
+    func matchBase(_ line: String) -> String? { matchName(line, in: bases) }
+    func matchUnique(_ line: String) -> String? { matchName(line, in: uniques) }
 
-    // MARK: - Names
-
-    /// Exact or fuzzy base type match for a whole line.
-    public func matchBase(_ line: String, minScore: Double = 0.86) -> String? {
-        let n = TextUtil.normalize(line)
-        if let exact = normalizedBases[n] { return exact }
-        return bestFuzzy(n, in: normalizedBases, minScore: minScore)
+    func baseContained(in line: String) -> String? {
+        let normalized = " " + TextUtil.normalize(line) + " "
+        return longestFirst.first { normalized.contains($0.normalized) }?.name
     }
 
-    /// Finds a base type contained in a magic item's name ("Hale Bound Sandals of the Penguin").
-    public func baseContained(in line: String) -> String? {
-        let n = " " + TextUtil.normalize(line) + " "
-        for b in baseNamesSorted where n.contains(b.normalized) { return b.name }
-        return nil
-    }
-
-    public func matchUnique(_ line: String, minScore: Double = 0.86) -> String? {
-        let n = TextUtil.normalize(line)
-        if let exact = normalizedUniques[n] { return exact }
-        return bestFuzzy(n, in: normalizedUniques, minScore: minScore)
-    }
-
-    private func bestFuzzy(_ n: String, in dict: [String: String], minScore: Double) -> String? {
-        // Also try common OCR confusions ("rn" read for "m", "0" for "o", "1" for "l").
-        var variants = [n]
-        let fixed = n.replacingOccurrences(of: "rn", with: "m").replacingOccurrences(of: "0", with: "o")
+    private func matchName(_ line: String, in names: [String: String]) -> String? {
+        let name = TextUtil.normalize(line)
+        if let exact = names[name] { return exact }
+        let fixed = name.replacingOccurrences(of: "rn", with: "m").replacingOccurrences(of: "0", with: "o")
             .replacingOccurrences(of: "1", with: "l")
-        if fixed != n { variants.append(fixed) }
         var best: (String, Double)?
-        for v in variants {
-            if let exact = dict[v] { return exact }
-            for (k, name) in dict where abs(k.count - v.count) <= max(3, v.count / 5) {
-                let s = TextUtil.similarity(v, k)
-                if s >= minScore, s > (best?.1 ?? 0) { best = (name, s) }
+        for variant in fixed == name ? [name] : [name, fixed] {
+            if let exact = names[variant] { return exact }
+            let tolerance = max(3, variant.count / 5)
+            for (key, value) in names where abs(key.count - variant.count) <= tolerance {
+                let score = TextUtil.similarity(variant, key)
+                if score >= 0.86, score > (best?.1 ?? 0) { best = (value, score) }
             }
         }
         return best?.0
     }
 
-    // MARK: - Stats
-
-    /// Maps a tooltip mod line to trade stats. Returns candidates of all types sharing the template;
-    /// the caller picks the type (explicit/implicit/...).
-    public func matchStat(_ line: String) -> (stats: [TradeStat], values: [Double], score: Double)? {
-        let clean = TextUtil.clean(line)
-        let values = TextUtil.numbers(in: clean)
-        let key = TextUtil.templateKey(clean)
-        if let hit = statsByKey[key] { return (hit, values, 1) }
-
-        // "reduced" lines are stored as the "increased" stat with a negative value.
-        for (a, b) in [("reduced", "increased"), ("less", "more"), ("fewer", "additional")] where key.contains(a) {
-            let swapped = key.replacingOccurrences(of: a, with: b)
-            if let hit = statsByKey[swapped] { return (hit, values.map { -$0 }, 0.99) }
+    /// Fuzzy text matching must preserve the number of rolled values.
+    func matchStat(_ line: String) -> String? {
+        let key = TextUtil.templateKey(TextUtil.clean(line))
+        if let hit = templates[key] { return hit }
+        for (lower, higher) in [("reduced", "increased"), ("less", "more"), ("fewer", "additional")]
+            where key.contains(lower) {
+            if let hit = templates[key.replacingOccurrences(of: lower, with: higher)] { return hit }
         }
-
-        // Fuzzy: OCR noise in words. Compare only keys of similar length with the same number of '#'.
-        let hashes = key.filter { $0 == "#" }.count
+        let slots = key.filter { $0 == "#" }.count
+        let tolerance = max(3, key.count / 6)
         var best: (String, Double)?
-        let tol = max(3, key.count / 6)
-        for len in (key.count - tol)...(key.count + tol) {
-            for k in keysByLength[len] ?? [] where k.hashes == hashes {
-                let s = TextUtil.similarity(key, k.key)
-                if s > (best?.1 ?? 0.84) { best = (k.key, s) }
+        for length in (key.count - tolerance)...(key.count + tolerance) {
+            for candidate in keysByLength[length] ?? [] where candidate.slots == slots {
+                let score = TextUtil.similarity(key, candidate.key)
+                if score > (best?.1 ?? 0.84) { best = (candidate.key, score) }
             }
         }
-        if let (k, s) = best, let hit = statsByKey[k] { return (hit, values, s) }
-        return nil
-    }
-
-    /// Picks one stat among same-template candidates.
-    public func pick(_ candidates: [TradeStat], kind: ModKind, preferLocal: Bool) -> TradeStat? {
-        let typeOrder: [String]
-        switch kind {
-        case .explicit: typeOrder = ["explicit", "desecrated", "fractured", "implicit", "crafted", "rune", "enchant"]
-        case .implicit: typeOrder = ["implicit", "explicit"]
-        case .rune: typeOrder = ["augment", "rune", "enchant", "explicit"]
-        case .enchant: typeOrder = ["enchant", "augment", "rune", "implicit", "explicit"]
-        case .fractured: typeOrder = ["fractured", "explicit"]
-        case .desecrated: typeOrder = ["desecrated", "explicit"]
-        case .crafted: typeOrder = ["crafted", "explicit"]
-        }
-        for t in typeOrder {
-            let ofType = candidates.filter { $0.type == t }
-            if ofType.isEmpty { continue }
-            if let s = ofType.first(where: { $0.isLocal == preferLocal }) { return s }
-            return ofType.first
-        }
-        return candidates.first
+        return best.flatMap { templates[$0.0] }
     }
 }

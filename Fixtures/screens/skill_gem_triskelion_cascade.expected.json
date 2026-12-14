@@ -1,1 +1,11 @@
-{"cursor": [250, 537], "name": "Triskelion Cascade", "rarity": "gem"}
+{
+  "cursor": [
+    250,
+    537
+  ],
+  "name": "Triskelion Cascade",
+  "rarity": "gem",
+  "itemLines": [
+    "Level: 20"
+  ]
+}

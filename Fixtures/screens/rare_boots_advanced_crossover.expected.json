@@ -1,1 +1,17 @@
-{"baseType": "Bound Sandals", "cursor": [675, 869], "enabledStats": ["27+% increased Movement Speed", "+72+ total maximum Life", "+68+% total Elemental Resistance"], "itemLevel": 81, "minMods": 7, "name": "Glyph Urge", "rarity": "rare"}
+{
+  "baseType": "Bound Sandals",
+  "cursor": [
+    675,
+    869
+  ],
+  "itemLevel": 81,
+  "minMods": 7,
+  "name": "Glyph Urge",
+  "rarity": "rare",
+  "itemLines": [
+    "30% increased Movement Speed",
+    "+80 to maximum Life",
+    "+40% to Fire Resistance",
+    "8.4 Life Regeneration per second"
+  ]
+}

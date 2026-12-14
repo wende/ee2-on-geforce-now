@@ -5,15 +5,30 @@ import Foundation
 import ImageIO
 @testable import PoECore
 
+private extension TextColor {
+    /// Reference RGB values (0-255) as rendered by the game.
+    var reference: [(Double, Double, Double)] {
+        switch self {
+        case .white: return [(255, 255, 255), (200, 200, 200)]
+        case .grey: return [(127, 127, 127), (150, 150, 150)]
+        case .magic: return [(136, 136, 255)]
+        case .rare: return [(255, 255, 119)]
+        case .unique: return [(175, 96, 37), (200, 110, 50)]
+        case .currency: return [(170, 158, 130)]
+        case .gem: return [(27, 162, 155)]
+        case .corrupted: return [(210, 0, 0)]
+        case .enchant: return [(184, 218, 242)]
+        case .fractured: return [(162, 145, 98)]
+        case .desecrated: return [(200, 120, 220)]
+        case .other: return []
+        }
+    }
+}
+
 enum TestData {
     static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../..").standardized
-    static let gameData: GameData = try! GameData(directory: root.appendingPathComponent("Data/poe2"))
+    static let gameData: GameData = try! GameData(directory: root.appendingPathComponent("Data"))
     static var parser: ItemParser { ItemParser(data: gameData) }
-    static let poe1Data: GameData = try! GameData(directory: root.appendingPathComponent("Data/poe1"), game: .poe1)
-    static var poe1Parser: ItemParser { ItemParser(data: poe1Data) }
-    static func data(_ game: Game) -> GameData { game == .poe1 ? poe1Data : gameData }
-    static var detector: GameDetector { GameDetector(data: [.poe1: poe1Data, .poe2: gameData]) }
-
     /// Text-only tooltip: "--------" lines separate blocks.
     static func lines(_ text: String, color: TextColor = .other) -> [OCRLine] {
         text.split(separator: "\n").map { OCRLine(text: String($0), color: color) }

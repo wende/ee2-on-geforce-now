@@ -1,63 +1,64 @@
 import AppKit
-import ApplicationServices
 import Carbon.HIToolbox
 import IOKit.hid
 
-/// Keyboard tap at the HID level. Sees keys before apps that grab the keyboard (Chrome's fullscreen Keyboard
-/// Lock used by GeForce NOW in the browser, games under CrossOver), which swallow Carbon hotkeys. Needs Input
-/// Monitoring. With Accessibility as well it's an active tap that swallows the hotkey itself (and nothing else),
-/// so a game running on this Mac doesn't also get ⌃D (PoE 2 walks right on D); otherwise it only listens.
-/// It never injects events.
+enum Shortcut: Equatable {
+    case check, copy, dismiss
+
+    init?(keyCode: Int, flags: CGEventFlags) {
+        let modifiers = flags.intersection([.maskControl, .maskAlternate, .maskShift, .maskCommand])
+        switch keyCode {
+        case kVK_ANSI_D where modifiers == .maskControl: self = .check
+        case kVK_ANSI_C where modifiers == .maskControl: self = .copy
+        case kVK_Escape where modifiers.isEmpty: self = .dismiss
+        default: return nil
+        }
+    }
+}
+
+/// A HID tap sees the shortcuts even while GeForce NOW has captured the keyboard.
+/// Accessibility lets us keep handled Control+D and Esc presses out of the game.
 final class KeyTap {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
-    private let onKey: (UInt32, CGEventFlags) -> Void
-    private let shouldSwallow: (UInt32, CGEventFlags) -> Bool
-    /// Keys whose keyDown was swallowed: their keyUp is swallowed too.
-    private var swallowed = Set<UInt32>()
-    /// Active (can swallow) or listen-only.
-    let isActive: Bool
+    private var swallowed = Set<Int>()
+    private let handle: @MainActor (Shortcut) -> Bool
+    let active = AXIsProcessTrusted()
 
-    static var hasPermission: Bool { IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted }
-    @discardableResult static func requestPermission() -> Bool { IOHIDRequestAccess(kIOHIDRequestTypeListenEvent) }
+    static var permitted: Bool { IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted }
+    static func requestPermission() { IOHIDRequestAccess(kIOHIDRequestTypeListenEvent) }
 
-    /// Accessibility, needed to swallow the hotkey.
-    static var canSwallow: Bool { AXIsProcessTrusted() }
-    static func requestSwallowPermission() {
-        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
-    }
-
-    init?(shouldSwallow: @escaping (UInt32, CGEventFlags) -> Bool, onKey: @escaping (UInt32, CGEventFlags) -> Void) {
-        self.onKey = onKey
-        self.shouldSwallow = shouldSwallow
-        isActive = Self.canSwallow
+    init?(handle: @escaping @MainActor (Shortcut) -> Bool) {
+        self.handle = handle
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
         let refcon = Unmanaged.passUnretained(self).toOpaque()
-        guard let tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap,
-                                          options: isActive ? .defaultTap : .listenOnly,
-                                          eventsOfInterest: mask, callback: { _, type, event, refcon in
-            guard let refcon else { return Unmanaged.passUnretained(event) }
-            let me = Unmanaged<KeyTap>.fromOpaque(refcon).takeUnretainedValue()
-            let code = UInt32(event.getIntegerValueField(.keyboardEventKeycode))
+        tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap,
+                                options: active ? .defaultTap : .listenOnly,
+                                eventsOfInterest: mask, callback: { _, type, event, context in
+            guard let context else { return Unmanaged.passUnretained(event) }
+            let listener = Unmanaged<KeyTap>.fromOpaque(context).takeUnretainedValue()
+            let code = Int(event.getIntegerValueField(.keyboardEventKeycode))
             switch type {
             case .tapDisabledByTimeout, .tapDisabledByUserInput:
-                if let t = me.tap { CGEvent.tapEnable(tap: t, enable: true) }
+                listener.swallowed.removeAll()
+                if let tap = listener.tap { CGEvent.tapEnable(tap: tap, enable: true) }
             case .keyDown:
-                let flags = event.flags
-                let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-                if !isRepeat { DispatchQueue.main.async { me.onKey(code, flags) } }
-                if me.isActive, me.swallowed.contains(code) || me.shouldSwallow(code, flags) {
-                    me.swallowed.insert(code)
-                    return nil
+                if listener.swallowed.contains(code) { return nil }
+                if event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
+                   let key = Shortcut(keyCode: code, flags: event.flags) {
+                    let handled = MainActor.assumeIsolated { listener.handle(key) }
+                    if handled, listener.active, key != .copy {
+                        listener.swallowed.insert(code)
+                        return nil
+                    }
                 }
             case .keyUp:
-                if me.swallowed.remove(code) != nil { return nil }
-            default:
-                break
+                if listener.swallowed.remove(code) != nil { return nil }
+            default: break
             }
             return Unmanaged.passUnretained(event)
-        }, userInfo: refcon) else { return nil }
-        self.tap = tap
+        }, userInfo: refcon)
+        guard let tap else { return nil }
         source = CFMachPortCreateRunLoopSource(nil, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
@@ -66,17 +67,5 @@ final class KeyTap {
     deinit {
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-    }
-
-    /// Does a key event match a Carbon-style combo (exact modifiers)?
-    static func matches(_ combo: HotKey.Combo, keyCode: UInt32, flags: CGEventFlags) -> Bool {
-        guard keyCode == combo.keyCode else { return false }
-        var want: CGEventFlags = []
-        if combo.modifiers & UInt32(controlKey) != 0 { want.insert(.maskControl) }
-        if combo.modifiers & UInt32(optionKey) != 0 { want.insert(.maskAlternate) }
-        if combo.modifiers & UInt32(shiftKey) != 0 { want.insert(.maskShift) }
-        if combo.modifiers & UInt32(cmdKey) != 0 { want.insert(.maskCommand) }
-        let have = flags.intersection([.maskControl, .maskAlternate, .maskShift, .maskCommand])
-        return have == want
     }
 }

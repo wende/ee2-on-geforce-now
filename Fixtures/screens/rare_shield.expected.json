@@ -1,1 +1,12 @@
-{"baseType":"Vaal Crest Shield","enabledStats":["+56+% total Elemental Resistance","Armour: 712+","Energy Shield: 192+"],"minMods":6,"name":"Beast Sanctuary","rarity":"rare"}
+{
+  "baseType": "Vaal Crest Shield",
+  "minMods": 6,
+  "name": "Beast Sanctuary",
+  "rarity": "rare",
+  "itemLines": [
+    "Armour: 792",
+    "Energy Shield: 214",
+    "+25% to Cold Resistance",
+    "+38% to Lightning Resistance"
+  ]
+}

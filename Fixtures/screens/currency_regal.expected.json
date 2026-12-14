@@ -1,1 +1,5 @@
-{"autoShared": true, "name": "Regal Orb", "rarity": "currency", "stackSize": 2}
+{
+  "name": "Regal Orb",
+  "rarity": "currency",
+  "stackSize": 2
+}

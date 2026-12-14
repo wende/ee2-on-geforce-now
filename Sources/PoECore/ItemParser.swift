@@ -2,37 +2,22 @@ import CoreGraphics
 import Foundation
 
 /// Turns OCR'd tooltip lines (top to bottom) into a ParsedItem.
-public struct ItemParser {
+struct ItemParser {
     let data: GameData
 
-    public init(data: GameData) { self.data = data }
+    init(data: GameData) { self.data = data }
 
     /// Lines whose text is exactly this act as block separators (used by text-only tests).
-    public static let separator = "--------"
+    static let separator = "--------"
 
     /// Item class line shown under the name in PoE 2 tooltips.
-    static let poe2ItemClasses: Set<String> = [
+    private static let itemClasses: Set<String> = [
         "ring", "amulet", "belt", "jewel", "body armour", "helmet", "gloves", "boots", "shield", "buckler", "focus",
         "quiver", "sceptre", "wand", "staff", "quarterstaff", "warstaff", "bow", "crossbow", "spear", "flail", "dagger",
         "claw", "talisman", "one hand mace", "two hand mace", "one hand sword", "two hand sword", "one hand axe",
         "two hand axe", "one handed mace", "two handed mace", "one handed sword", "two handed sword", "one handed axe",
         "two handed axe", "life flask", "mana flask", "charm", "waystone", "tablet", "relic", "fishing rod",
         "skill gem", "support gem", "meta gem", "stackable currency", "omen", "rune", "soul core", "idol", "map fragment",
-    ]
-
-    /// PoE 1 has no item class line; only weapons show their class ("Two Handed Sword") above the damage.
-    static let poe1ItemClasses: Set<String> = [
-        "bow", "claw", "dagger", "rune dagger", "staff", "warstaff", "wand", "sceptre", "fishing rod",
-        "one handed sword", "thrusting one handed sword", "two handed sword", "one handed axe", "two handed axe",
-        "one handed mace", "two handed mace", "abyss",
-    ]
-
-    var itemClasses: Set<String> { data.game == .poe1 ? Self.poe1ItemClasses : Self.poe2ItemClasses }
-
-    /// PoE 1 lines that carry no price information.
-    private static let poe1Ignored: Set<String> = [
-        "mirrored", "split", "synthesised item", "fractured item", "shaper item", "elder item", "crusader item",
-        "hunter item", "redeemer item", "warlord item", "searing exarch item", "eater of worlds item", "foulborn",
     ]
 
     /// "VICTORY SMASHER" -> "Victory Smasher" (PoE 2 renders tooltips in small caps).
@@ -56,16 +41,16 @@ public struct ItemParser {
         "item quantity", "item rarity", "monster pack size", "revives available", "area level",
     ]
 
-    public func parse(_ input: [OCRLine]) -> ParsedItem {
+    func parse(_ input: [OCRLine]) -> ParsedItem {
         var item = ParsedItem()
         let blocks = Self.blocks(from: input)
-        item.rawLines = input.map(\.text)
+        item.gemTags = input.dropFirst().first(where: { $0.text != Self.separator })?.text
         guard let header = blocks.first, !header.isEmpty else { return item }
 
         // Header: the first block (name/base). Guard against a merged header+body block.
         var headerLines = Array(header.prefix(3))
         var body = Array(blocks.dropFirst())
-        // A "Label: value" line is never part of the name: PoE 1 puts "Stack Size: 1/5" close under the name.
+        // A "Label: value" line is never part of the name.
         let split = header.indices.dropFirst().first { header[$0].text.contains(":") } ?? min(header.count, header.count > 3 ? 2 : 3)
         if split < header.count {
             headerLines = Array(header.prefix(split))
@@ -83,17 +68,14 @@ public struct ItemParser {
                 let text = Self.stripRollRanges(TextUtil.clean(line.text))
                 i += 1
                 if text.isEmpty || text == Self.separator { continue }
-                if itemClasses.contains(TextUtil.normalize(text)) { continue }   // "RING", "BODY ARMOUR"…
+                if Self.itemClasses.contains(TextUtil.normalize(text)) { continue }   // "RING", "BODY ARMOUR"…
                 if parseSpecial(text, into: &item) { continue }
                 if item.rarity == .unique, line.color == .unique { continue }        // flavour text
-                if item.rarity == .currency || item.rarity == .gem {
-                    if let (label, value) = Self.property(text) { item.properties[label] = value }
-                    continue
-                }
                 if let (label, value) = Self.property(text) {
                     item.properties[label] = value
                     continue
                 }
+                if item.rarity == .currency || item.rarity == .gem { continue }
                 if let mod = modLine(text, color: line.color) {
                     mods.append(mod)
                     continue
@@ -111,26 +93,15 @@ public struct ItemParser {
             if !mods.isEmpty { modBlocks.append(mods) }
         }
 
-        // PoE 1 crafted mods and enchants share a colour: a block of nothing but those is the enchant block.
-        if data.game == .poe1 {
-            for idx in modBlocks.indices where modBlocks[idx].allSatisfy({ $0.kind == .crafted }) {
-                modBlocks[idx] = modBlocks[idx].map { var m = $0; m.kind = .enchant; return m }
-            }
-        }
-
-        // When explicit-coloured mods come in two blocks, the first one is the implicit block.
-        // (PoE 1 explicit blocks can end with a crafted mod.)
-        let plainBlocks = modBlocks.indices.filter { idx in
-            modBlocks[idx].allSatisfy { $0.kind == .explicit || (data.game == .poe1 && $0.kind == .crafted) }
-                && modBlocks[idx].contains { $0.kind == .explicit }
-        }
+        // A separate first block of ordinary modifiers is the implicit block.
+        let plainBlocks = modBlocks.indices.filter { modBlocks[$0].allSatisfy { $0.kind == .explicit } }
         if plainBlocks.count >= 2 {
             let first = plainBlocks[0]
-            modBlocks[first] = modBlocks[first].map { var m = $0; if m.kind == .explicit { m.kind = .implicit }; return m }
+            for i in modBlocks[first].indices { modBlocks[first][i].kind = .implicit }
         }
         item.mods = modBlocks.flatMap { $0 }
 
-        if let base = item.baseType { item.category = data.category(forBase: base) }
+        item.itemClass = item.rarity == .currency ? "Stackable Currency" : item.baseType.flatMap(data.itemClass(for:))
         return item
     }
 
@@ -163,13 +134,13 @@ public struct ItemParser {
         }
         // PoE 2 skill tooltips: name, then "Spell" and the tags, in mixed colours.
         if rarity != .rare, rarity != .unique, let b = data.matchBase(first), data.gemNames.contains(b),
-           texts.count == 1 || data.matchBase(texts[1]).flatMap({ data.category(forBase: $0) }) == nil {
+           texts.count == 1 || data.matchBase(texts[1]).flatMap({ data.itemClass(for: $0) }) == nil {
             rarity = .gem
         }
         // Two-line header whose second line is an equipment base: rare or unique whatever the colour said
         // (dimmed/semi-transparent tooltips can sample as currency or grey).
         if rarity != .rare, rarity != .unique, texts.count >= 2, let b = data.matchBase(texts[1]),
-           let cat = data.category(forBase: b), !cat.hasPrefix("gem") {
+           let itemClass = data.itemClass(for: b), !itemClass.hasSuffix(" Gems") {
             rarity = data.matchUnique(first) != nil ? .unique : .rare
         }
         // A "rare/unique" header with a single line is almost always something else.
@@ -237,7 +208,6 @@ public struct ItemParser {
     // MARK: - Body
 
     private func parseSpecial(_ raw: String, into item: inout ParsedItem) -> Bool {
-        // OCR reads PoE 1's property bullets as "•" or "»": drop leading punctuation.
         let text = String(raw.drop { !($0.isLetter || $0.isNumber || $0 == "+" || $0 == "-") })
         let lower = text.lowercased()
         if lower == "corrupted" { item.corrupted = true; return true }
@@ -268,14 +238,15 @@ public struct ItemParser {
             if item.gemLevel == nil { item.gemLevel = TextUtil.numbers(in: text).first.map { Int($0) } }
             return true
         }
-        if lower.hasPrefix("requires") || lower.hasPrefix("right click") || lower.hasPrefix("place into")
-            || lower.hasPrefix("shift click") || lower.hasPrefix("can be used") {
+        if lower.hasPrefix("requires") {
+            // A skill's "Requires 270 Glory to use" describes a resource cost.
+            if item.rarity == .gem, lower.hasSuffix(" to use") { return true }
+            if item.requirements == nil { item.requirements = text }
             return true
         }
-        if data.game == .poe1 {
-            if Self.poe1Ignored.contains(TextUtil.normalize(text)) { return true }
-            // Stash price notes ("Note: ~price 5 chaos"), map instructions.
-            if lower.hasPrefix("note:") || lower.hasPrefix("travel to this") || lower.hasPrefix("can only be used") { return true }
+        if lower.hasPrefix("right click") || lower.hasPrefix("place into")
+            || lower.hasPrefix("shift click") || lower.hasPrefix("can be used") {
+            return true
         }
         return false
     }
@@ -316,17 +287,27 @@ public struct ItemParser {
 
     private func modLine(_ raw: String, color: TextColor) -> ModLine? {
         // "GRANTS SKILL: LEVEL 17 PURITY OF FIRE (MAX LEVEL 18)" -> drop the trailing note.
-        let text = raw.replacingOccurrences(of: #"\s*\((max level|augmented|implicit|rune|enchant)[^)]*\)\s*$"#,
+        var text = raw.replacingOccurrences(of: #"\s*\((max level|augmented|implicit|rune|enchant)[^)]*\)\s*$"#,
                                             with: "", options: [.regularExpression, .caseInsensitive])
-        guard data.matchStat(text) != nil else { return nil }
+        var matched = data.matchStat(text)
+        if matched == nil {
+            // Vision can drop the dash in a decimal roll range ("8.4(6.1-9)" → "8.4(6.19)").
+            // Only recover it when the resulting line matches a real trade stat.
+            guard text.contains("(") else { return nil }
+            let cleaned = text.replacingOccurrences(of: #"(?<=\d\.\d)\(\d+\.\d+\)"#, with: "", options: .regularExpression)
+            guard cleaned != text else { return nil }
+            matched = data.matchStat(cleaned)
+            text = cleaned
+        }
+        guard let matched else { return nil }
         let kind: ModKind
         switch color {
-        case .enchant: kind = data.game == .poe1 ? .crafted : .rune
+        case .enchant: kind = data.isEnchant(matched) ? .enchant : .rune
         case .fractured: kind = .fractured
         case .desecrated: kind = .desecrated
         default: kind = .explicit
         }
-        return ModLine(text: text, kind: kind, values: TextUtil.numbers(in: text))
+        return ModLine(text: text, kind: kind)
     }
 
     // MARK: - Blocks

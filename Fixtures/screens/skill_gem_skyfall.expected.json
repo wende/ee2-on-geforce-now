@@ -1,1 +1,11 @@
-{"cursor": [250, 416], "name": "Skyfall", "rarity": "gem"}
+{
+  "cursor": [
+    250,
+    416
+  ],
+  "name": "Skyfall",
+  "rarity": "gem",
+  "itemLines": [
+    "Level: 20"
+  ]
+}

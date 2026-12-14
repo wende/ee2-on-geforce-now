@@ -1,1 +1,11 @@
-{"baseType":"Topaz Ring","enabledStats":["+32+% total Elemental Resistance"],"minMods":8,"name":"Torment Twirl","rarity":"rare"}
+{
+  "baseType": "Topaz Ring",
+  "minMods": 8,
+  "name": "Torment Twirl",
+  "rarity": "rare",
+  "itemLines": [
+    "+23% to Lightning Resistance",
+    "+13% to Cold Resistance",
+    "+13 to all Attributes"
+  ]
+}

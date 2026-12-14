@@ -1,1 +1,13 @@
-{"baseType":"Shrine Sceptre","corrupted":true,"enabledStats":["4+ to Level of all Minion Skills","Spirit: 103+"],"minMods":8,"name":"Victory Smasher","rarity":"rare"}
+{
+  "baseType": "Shrine Sceptre",
+  "corrupted": true,
+  "minMods": 8,
+  "name": "Victory Smasher",
+  "rarity": "rare",
+  "itemLines": [
+    "+4 to Level of all Minion Skills",
+    "Spirit: 115",
+    "16% reduced Attribute Requirements (enchant)",
+    "Grants Skill: Level 18 Purity of Fire"
+  ]
+}

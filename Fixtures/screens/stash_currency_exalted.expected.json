@@ -1,1 +1,9 @@
-{"autoShared": true, "cursor": [130, 672], "name": "Exalted Orb", "rarity": "currency", "stackSize": 161}
+{
+  "cursor": [
+    130,
+    672
+  ],
+  "name": "Exalted Orb",
+  "rarity": "currency",
+  "stackSize": 161
+}

@@ -25,11 +25,11 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(item.rarity, .rare)
         XCTAssertEqual(item.name, "Gale Stride")
         XCTAssertEqual(item.baseType, "Bound Sandals")
-        XCTAssertEqual(item.category, "armour.boots")
+        XCTAssertEqual(item.itemClass, "Boots")
         XCTAssertEqual(item.itemLevel, 79)
         XCTAssertEqual(item.properties["Evasion Rating"], "134")
         XCTAssertEqual(item.mods.count, 6)
-        XCTAssertEqual(item.mods.first?.values, [97])
+        XCTAssertEqual(item.mods.first?.text, "+97 to maximum Life")
         XCTAssertTrue(item.mods.allSatisfy { $0.kind == .explicit })
     }
 
@@ -61,7 +61,7 @@ final class ParserTests: XCTestCase {
         """)
         lines[0].color = .rare; lines[1].color = .rare
         let item = TestData.parser.parse(lines)
-        XCTAssertEqual(item.category, "accessory.ring")
+        XCTAssertEqual(item.itemClass, "Rings")
         XCTAssertEqual(item.mods.map(\.kind), [.implicit, .explicit, .explicit])
     }
 
@@ -184,7 +184,7 @@ final class AdvancedViewTests: XCTestCase {
         lines[0].color = .rare; lines[1].color = .rare
         let item = TestData.parser.parse(lines)
         XCTAssertEqual(item.itemLevel, 81)
-        XCTAssertEqual(item.mods.map(\.values), [[99], [80], [30], [8.4]])
+        XCTAssertEqual(item.mods.map { TextUtil.numbers(in: $0.text) }, [[99], [80], [30], [8.4]])
         XCTAssertEqual(ItemParser.stripRollRanges("+40(36-40)% to Fire Resistance"), "+40% to Fire Resistance")
         XCTAssertEqual(ItemParser.stripRollRanges("Level: 20 (Max)"), "Level: 20 (Max)")
     }
@@ -194,28 +194,18 @@ final class StatMatchTests: XCTestCase {
     let data = TestData.gameData
 
     func testExactMatches() {
-        XCTAssertEqual(data.matchStat("+97 to maximum Life")?.stats.first { $0.type == "explicit" }?.id, "explicit.stat_3299347043")
-        XCTAssertEqual(data.matchStat("30% increased Movement Speed")?.values, [30])
-        XCTAssertEqual(data.matchStat("Adds 5 to 10 Physical Damage to Attacks")?.values, [5, 10])
+        XCTAssertEqual(data.matchStat("+97 to maximum Life"), "# to maximum Life")
+        XCTAssertEqual(data.matchStat("30% increased Movement Speed"), "#% increased Movement Speed")
+        XCTAssertEqual(data.matchStat("Adds 5 to 10 Physical Damage to Attacks"), "Adds # to # Physical Damage to Attacks")
         XCTAssertNotNil(data.matchStat("+2 to Level of all Spell Skills"))
     }
 
     func testOCRNoise() {
-        // "Lightninq" / missing letters
-        let m = data.matchStat("+15% to Lightninq Resistance")
-        XCTAssertEqual(m?.stats.first { $0.type == "explicit" }?.id, "explicit.stat_1671376347")
-        XCTAssertEqual(m?.values, [15])
+        XCTAssertEqual(data.matchStat("+15% to Lightninq Resistance"), "#% to Lightning Resistance")
     }
 
-    func testReducedMapsToIncreasedNegated() {
-        let m = data.matchStat("10% reduced Attribute Requirements")
-        XCTAssertNotNil(m)
-    }
-
-    func testLocalPreference() {
-        let m = data.matchStat("+80 to maximum Energy Shield")!
-        XCTAssertEqual(data.pick(m.stats, kind: .explicit, preferLocal: true)?.id, "explicit.stat_4052037485")
-        XCTAssertEqual(data.pick(m.stats, kind: .explicit, preferLocal: false)?.id, "explicit.stat_3489782002")
+    func testReducedMatchesIncreasedTemplate() {
+        XCTAssertEqual(data.matchStat("10% reduced Attribute Requirements"), "#% increased Attribute Requirements")
     }
 
     func testNonStatLinesDoNotMatch() {
@@ -228,6 +218,18 @@ final class NonItemTests: XCTestCase {
     func testWebPageTextIsNotAnItem() {
         var lines = TestData.lines("$5,000 $5,800\n--------\nFree shipping")
         lines[0].color = .white
-        XCTAssertEqual(TestData.parser.parse(lines).rarity, .unknown)
+        let item = TestData.parser.parse(lines)
+        XCTAssertEqual(item.rarity, .unknown)
+        XCTAssertFalse(ItemTextFormatter(data: TestData.gameData).recognizes(item))
+    }
+
+    func testUnrecognisedHeadingDoesNotReplaceClipboard() {
+        var item = ParsedItem()
+        item.name = "Unrelated screen text"
+        let formatter = ItemTextFormatter(data: TestData.gameData)
+        for rarity in [Rarity.normal, .magic, .rare, .unique, .gem, .currency, .unknown] {
+            item.rarity = rarity
+            XCTAssertFalse(formatter.recognizes(item))
+        }
     }
 }

@@ -7,81 +7,41 @@ import Vision
 /// PoE 2 tooltips are centre-aligned, so the tooltip is found as the tallest stack of OCR lines that
 /// share a horizontal centre, preferring stacks near the cursor and ones containing tooltip keywords.
 public enum TooltipReader {
-    public struct Result: Sendable {
-        public var lines: [OCRLine]          // tooltip lines, top to bottom
-        public var tooltipRect: CGRect       // in image pixels
-        public var allLines: [OCRLine]       // every OCR line in the capture
-        public var ocrSeconds: Double
-    }
-
-    /// `recognizer` does the OCR; the app swaps in a helper process when Vision breaks in its own process.
-    public static func read(image: CGImage, cursor: CGPoint?,
-                            recognizer: (CGImage) throws -> [OCRLine] = recognize) throws -> Result {
-        let t0 = Date()
+    static func read(image: CGImage, cursor: CGPoint?) throws -> [OCRLine] {
         let pixels = PixelBuffer(image: image)
-        let all = try recognizer(image).map { line -> OCRLine in
+        let all = try recognize(image).map { line -> OCRLine in
             var l = line
             l.color = pixels?.textColor(in: l.rect) ?? .other
             l.background = pixels?.backgroundLevel(in: l.rect)
             return l
         }
-        let ocr = Date().timeIntervalSince(t0)
-        let tooltip = locateTooltip(all, cursor: cursor)
-        let rect = tooltip.reduce(CGRect.null) { $0.union($1.rect) }
-        return Result(lines: tooltip, tooltipRect: rect, allLines: all, ocrSeconds: ocr)
+        return locateTooltip(all, cursor: cursor)
     }
 
-    /// "Forbidden Rites League" in the area overlay -> "Forbidden Rites" (matched against known leagues).
-    /// A screen naming more than one league (the league chooser) says nothing about the one you're in.
-    public static func detectLeague(in lines: [OCRLine], known: [String]) -> String? {
-        var found = Set<String>()
-        for l in lines {
-            let t = TextUtil.clean(l.text)
-            guard t.lowercased().hasSuffix(" league") else { continue }
-            let name = TextUtil.normalize(String(t.dropLast(7)))
-            if let hit = known.first(where: { TextUtil.normalize($0) == name }) { found.insert(hit); continue }
-            if let hit = known.max(by: { TextUtil.similarity(TextUtil.normalize($0), name) < TextUtil.similarity(TextUtil.normalize($1), name) }),
-               TextUtil.similarity(TextUtil.normalize(hit), name) > 0.85 { found.insert(hit) }
-        }
-        return found.count == 1 ? found.first : nil
+    public static func warmUp() {
+        let context = CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        if let image = context?.makeImage() { _ = try? recognize(image) }
     }
 
-    /// Where Vision runs text recognition. The GPU by default: Vision would pick the Neural Engine, but when
-    /// macOS's Neural Engine service breaks (seen: ANECompilerService stuck for a day) every request fails with an
-    /// e5rt error, or hangs and blocks Vision's queue for later requests too. The GPU reads a 4K frame in ~0.3 s;
-    /// the CPU (~45 s) is the last resort. POE_OCR_DEVICE=ane|gpu|cpu overrides.
-    public enum Engine: Int, Sendable, Comparable {
-        case neuralEngine, gpu, cpu
-        public static func < (a: Engine, b: Engine) -> Bool { a.rawValue < b.rawValue }
-    }
-    public static var engine: Engine { fallback.engine }
-    /// Why recognition moved to a slower engine, for the log.
-    public static var fallbackReason: String? { fallback.reason }
-    private static let fallback = Fallback(forced: ProcessInfo.processInfo.environment["POE_OCR_DEVICE"])
-
-    public static func recognize(_ image: CGImage) throws -> [OCRLine] {
-        while true {
-            let engine = fallback.engine
-            do { return try perform(makeRequest(engine), on: image) }
-            catch {
-                guard engine != .cpu else { throw error }
-                fallback.move(past: engine, "\(engine): \(error)")
-            }
-        }
+    // Prefer the GPU to avoid Neural Engine stalls after sleep. Retry on CPU if needed.
+    private static func recognize(_ image: CGImage) throws -> [OCRLine] {
+        do { return try perform(makeRequest(useGPU: true), on: image) }
+        catch { return try perform(makeRequest(useGPU: false), on: image) }
     }
 
-    private static func makeRequest(_ engine: Engine) -> VNRecognizeTextRequest {
+    private static func makeRequest(useGPU: Bool) -> VNRecognizeTextRequest {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
         request.recognitionLanguages = ["en-US"]
         request.minimumTextHeight = 0.006
-        guard engine != .neuralEngine, let stages = try? request.supportedComputeStageDevices else { return request }
+        guard let stages = try? request.supportedComputeStageDevices else { return request }
         for (stage, devices) in stages {
             let device = devices.first { d in
                 switch d {
-                case .gpu: return engine == .gpu
-                case .cpu: return engine == .cpu
+                case .gpu: return useGPU
+                case .cpu: return !useGPU
                 default: return false
                 }
             }
@@ -98,25 +58,7 @@ public enum TooltipReader {
             guard let cand = obs.topCandidates(1).first else { return nil }
             let bb = obs.boundingBox
             let rect = CGRect(x: bb.minX * w, y: (1 - bb.maxY) * h, width: bb.width * w, height: bb.height * h)
-            return OCRLine(text: cand.string, rect: rect, color: .other, confidence: cand.confidence)
-        }
-    }
-
-    private final class Fallback: @unchecked Sendable {
-        private let lock = NSLock()
-        private var current: Engine
-        private(set) var reason: String?
-        init(forced: String?) {
-            current = forced == "cpu" ? .cpu : forced == "ane" ? .neuralEngine : .gpu
-            reason = forced.map { "POE_OCR_DEVICE=\($0)" }
-        }
-        var engine: Engine { lock.withLock { current } }
-        func move(past failed: Engine, _ why: String) {
-            lock.withLock {
-                guard current <= failed, let next = Engine(rawValue: failed.rawValue + 1) else { return }
-                current = next
-                reason = why
-            }
+            return OCRLine(text: cand.string, rect: rect, color: .other)
         }
     }
 
@@ -124,7 +66,7 @@ public enum TooltipReader {
                                    "unidentified", "level:", "right click", "energy shield", "armour",
                                    "evasion", "damage", "resistance", "maximum life"]
 
-    public static func locateTooltip(_ lines: [OCRLine], cursor: CGPoint?) -> [OCRLine] {
+    static func locateTooltip(_ lines: [OCRLine], cursor: CGPoint?) -> [OCRLine] {
         let usable = lines.filter { l in
             l.rect.height >= 10 && l.rect.height <= 140 && l.text.filter({ $0.isLetter || $0.isNumber }).count >= 2
         }.sorted { $0.rect.minY < $1.rect.minY }
@@ -144,7 +86,9 @@ public enum TooltipReader {
             for (i, c) in clusters.enumerated() {
                 let tol = max(10, 1.1 * h)
                 let gap = l.rect.minY - c.maxY
-                guard abs(c.cx - l.rect.midX) < tol, gap > -0.5 * h, gap < 4.0 * h else { continue }
+                // Vision sometimes gives adjacent property rows overlapping boxes.
+                let overlap = l.text.contains(":") && c.lines.last?.text.contains(":") == true ? 0.75 : 0.5
+                guard abs(c.cx - l.rect.midX) < tol, gap > -overlap * h, gap < 4.0 * h else { continue }
                 if gap < bestGap { bestGap = gap; bestIdx = i }
             }
             if let i = bestIdx {
@@ -188,14 +132,9 @@ public enum TooltipReader {
             }
             return s
         }
-        if ProcessInfo.processInfo.environment["POE_DEBUG_CLUSTERS"] != nil {
-            for c in clusters.sorted(by: { score($0) > score($1) }).prefix(5) {
-                print(String(format: "cluster %.1f cx=%.0f n=%d: ", score(c), c.cx, c.lines.count) + c.lines.prefix(4).map { "[\($0.color.rawValue)] \($0.text)" }.joined(separator: " / "))
-            }
-        }
         guard var best = clusters.filter({ $0.lines.count >= 1 }).max(by: { score($0) < score($1) }) else { return [] }
 
-        // Hovering an item can also show the equipped item's tooltip beside it (PoE 1 comparisons, socketed
+        // Hovering an item can also show the equipped item's tooltip beside it (equipment comparisons, socketed
         // gems). Both are full tooltips at the same height; the hovered one is the one nearer the cursor.
         if let cursor {
             func rect(_ c: Cluster) -> CGRect { c.lines.reduce(CGRect.null) { $0.union($1.rect) } }
@@ -210,6 +149,17 @@ public enum TooltipReader {
                     && r.minY < b.maxY && b.minY < r.maxY && (r.maxX <= b.minX + 20 || r.minX >= b.maxX - 20)
             }
             if let near = sideBySide.min(by: { dist($0) < dist($1) }) { best = near }
+        }
+
+        // Quality can be merged with a neighbouring INVENTORY label, shifting its centre
+        // and separating the item name from the property rows below it.
+        if let first = best.lines.first, first.text.contains(":"),
+           let quality = usable.last(where: { l in
+               let gap = first.rect.minY - l.rect.maxY
+               return gap >= -3 && gap < first.rect.height && l.rect.minX < best.cx && l.rect.maxX > best.cx
+                   && isDark(l) && l.text.lowercased().hasPrefix("quality:")
+           }) {
+            best.lines.insert(quality, at: 0)
         }
 
         // Pull in fragments Vision split off the same row (e.g. "Armour:" and "412"),
@@ -233,7 +183,7 @@ public enum TooltipReader {
     }
 
     /// The item name sits in the header frame, which can be lighter than the body (PoE 2 headers measure up to
-    /// ~60 over bright scenes, PoE 1 frames 52-79) and holds up to two lines (name + base), with the frame's
+    /// ~60 over bright scenes) and holds up to two lines (name + base), with the frame's
     /// lower border between it and the body. Returns the coloured, centred lines hugging the top of `members`.
     static func headerLines(above members: [OCRLine], centerX: CGFloat, in usable: [OCRLine]) -> [OCRLine] {
         guard var anchor = members.min(by: { $0.rect.minY < $1.rect.minY }) else { return [] }
@@ -328,7 +278,6 @@ public enum TooltipReader {
             merged.rect = r.reduce(CGRect.null) { $0.union($1.rect) }
             // Prefer the colour of the widest fragment (labels are grey, values white).
             merged.color = r.max(by: { $0.rect.width < $1.rect.width })!.color
-            merged.confidence = r.map(\.confidence).min() ?? merged.confidence
             return merged
         }
     }
@@ -358,19 +307,24 @@ struct PixelBuffer {
     func backgroundLevel(in rect: CGRect) -> Double {
         let pad = max(4, rect.height * 0.35)
         let outer = rect.insetBy(dx: -pad, dy: -pad * 0.6)
-        var values: [Int] = []
+        var histogram = [Int](repeating: 0, count: 256)
+        var count = 0
         let x0 = max(0, Int(outer.minX)), x1 = min(width, Int(outer.maxX))
         let y0 = max(0, Int(outer.minY)), y1 = min(height, Int(outer.maxY))
         guard x1 > x0, y1 > y0 else { return 255 }
         for y in stride(from: y0, to: y1, by: 2) {
             for x in stride(from: x0, to: x1, by: 2) where !rect.contains(CGPoint(x: x, y: y)) {
                 let i = (y * width + x) * 4
-                values.append(max(Int(data[i]), Int(data[i + 1]), Int(data[i + 2])))
+                histogram[Int(max(data[i], data[i + 1], data[i + 2]))] += 1
+                count += 1
             }
         }
-        guard !values.isEmpty else { return 255 }
-        values.sort()
-        return Double(values[values.count / 2])
+        var rank = count / 2
+        for value in histogram.indices {
+            rank -= histogram[value]
+            if rank < 0 { return Double(value) }
+        }
+        return 255
     }
 
     /// Average colour of the brightest ~12% of pixels in the rect (the glyph cores).
@@ -378,24 +332,33 @@ struct PixelBuffer {
         let x0 = max(0, Int(rect.minX)), x1 = min(width, Int(rect.maxX))
         let y0 = max(0, Int(rect.minY)), y1 = min(height, Int(rect.maxY))
         guard x1 > x0, y1 > y0 else { return .other }
-        var samples: [(Int, Int, Int, Int)] = []
-        samples.reserveCapacity((x1 - x0) * (y1 - y0))
+        // A 256-bin histogram finds the cutoff without allocating and sorting a tuple
+        // per pixel. At the cutoff keep the earliest pixels, as a stable sort would.
+        var histogram = [Int](repeating: 0, count: 256)
+        for y in y0..<y1 {
+            for x in x0..<x1 {
+                let i = (y * width + x) * 4
+                histogram[Int(max(data[i], data[i + 1], data[i + 2]))] += 1
+            }
+        }
+        let n = max(1, (x1 - x0) * (y1 - y0) / 8)
+        var cutoff = 255, ties = n
+        while histogram[cutoff] < ties {
+            ties -= histogram[cutoff]
+            cutoff -= 1
+        }
+        var sr = 0, sg = 0, sb = 0
         for y in y0..<y1 {
             for x in x0..<x1 {
                 let i = (y * width + x) * 4
                 let r = Int(data[i]), g = Int(data[i + 1]), b = Int(data[i + 2])
-                // Max channel as "brightness" so saturated blue/red text ranks with white text.
-                samples.append((max(r, g, b), r, g, b))
+                let brightness = max(r, g, b)
+                guard brightness > cutoff || (brightness == cutoff && ties > 0) else { continue }
+                if brightness == cutoff { ties -= 1 }
+                sr += r; sg += g; sb += b
             }
         }
-        samples.sort { $0.0 > $1.0 }
-        let n = max(1, samples.count / 8)
-        var sr = 0, sg = 0, sb = 0
-        for s in samples.prefix(n) { sr += s.1; sg += s.2; sb += s.3 }
         let (ar, ag, ab) = (Double(sr) / Double(n), Double(sg) / Double(n), Double(sb) / Double(n))
-        if ProcessInfo.processInfo.environment["POE_DEBUG_COLORS"] != nil {
-            print(String(format: "rgb %3.0f %3.0f %3.0f -> %@ @ %.0f,%.0f", ar, ag, ab, TextColor.classify(r: ar, g: ag, b: ab).rawValue, rect.minX, rect.minY))
-        }
         return TextColor.classify(r: ar, g: ag, b: ab)
     }
 }

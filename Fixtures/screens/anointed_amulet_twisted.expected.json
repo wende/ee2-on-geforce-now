@@ -1,1 +1,12 @@
-{"baseType": "Twisted Amulet", "cursor": [925, 689], "enabledStats": ["Allocates Easy Target", "Allocates Flip the Script"], "rarity": "normal"}
+{
+  "baseType": "Twisted Amulet",
+  "cursor": [
+    925,
+    689
+  ],
+  "rarity": "normal",
+  "itemLines": [
+    "Allocates Easy Target (enchant)",
+    "Allocates Flip the Script (enchant)"
+  ]
+}

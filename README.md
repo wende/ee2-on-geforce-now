@@ -1,128 +1,99 @@
-# PoEPriceCheck
+# EE2 OCR for GeForce NOW
 
-A macOS menu-bar price checker for **Path of Exile 2** and **Path of Exile 1** that works while you play through
-**GeForce NOW**.
+Check **Path of Exile 2** items in **Exiled Exchange 2 (EE2)** while playing through GeForce NOW on a Mac.
+Hover an item and press **Control+D**. The wrapper reads the English tooltip with Apple Vision and opens
+EE2's own price checker over the stream, including in fullscreen. EE2 handles leagues, filters and prices.
 
-Overlays like Awakened PoE Trade and Exiled Exchange 2 read the item text from the clipboard. Under
-GeForce NOW the game runs on NVIDIA's cloud PC, so that clipboard never reaches your Mac. PoEPriceCheck
-reads the **tooltip off your screen** with Apple's Vision OCR instead. Hover an item, press **⌃D**, and a
-small panel shows the price next to the cursor.
+| Shortcut | What happens |
+| --- | --- |
+| **Control+D** | Open or update the EE2 panel. Your Mac clipboard stays unchanged. |
+| **Control+C** | Copy plain item text to the Mac clipboard. Works with EE2 closed. |
+| **Esc** | Cancel a check or close the panel. |
 
-![Rare item: fuzzy trade search with toggleable stats](docs/rare-fuzzy-search.png)
+## Requirements
 
-| Currency stack (poe.ninja) | Unique (poe.ninja) |
-|---|---|
-| ![Currency](docs/currency-stack.png) | ![Unique](docs/unique.png) |
+- macOS 14 or newer.
+- [GeForce NOW for Mac](https://www.nvidia.com/en-us/geforce-now/download/) with Path of Exile 2 set to English.
+- [Exiled Exchange 2 for macOS](https://github.com/Kvan7/exiled-exchange-2/releases) in `/Applications` for price checks. Use English and select your league in EE2. Tested with EE2 1.0.101.
+- Swift 5.10 or newer and the macOS 14 SDK or newer. Check with `swift --version` and `xcrun --show-sdk-version` in Terminal. If the developer tools are missing, run `xcode-select --install` and finish the installer.
 
-## What it does
+## Install from source
 
-- **Currency, fragments, runes, essences, omens, ritual items, uniques:** priced from
-  [poe.ninja](https://poe.ninja/poe2) (cached for 15 minutes), with the stack total.
-- **Rares and magic items:** priced with a **fuzzy** search on the official trade site, because searching
-  every exact stat usually finds nothing. The search:
-  - uses only the stats that drive value (skill levels, movement speed, spirit, life, resistances,
-    crit, cast/attack speed, DPS, defences…) and skips filler mods
-  - folds related mods into pseudo totals: total life, total elemental resistance, attributes
-  - searches **minimums only**, a margin below each roll (default 10%), with no maximums
-  - replaces local defence and damage mods with the item's Armour/Evasion/ES or DPS
-  - **relaxes automatically** below 10 results (drops the item-level floor, widens the margin, then
-    drops the least important stat) and shows what it changed
-  - lets you tick/untick stats and change the margin in the panel, then **Search again**, or
-    **Open on trade site**
-- **Unidentified items:** priced by base type and unidentified tier.
-- **PoE 1 or PoE 2, detected automatically:** with menu › Game › Auto (the default) each check works out
-  which game the tooltip is from: the league in the area overlay, the window title if it names the game,
-  PoE 2's item class line and "Requires:" wording, and which game's data knows the item. Items both games
-  have (Divine Orb) keep the last game. The panel footer shows the game; hover it for the reason. You can
-  also fix the game to PoE 1 or PoE 2 in the same menu. PoE 1 uses poe.ninja's PoE 1 prices
-  (shown in chaos and divine) and the PoE 1 trade site. OCR can't see sockets, so for body armours and
-  two-handed weapons the panel has a **Links** control (Any / 5L / 6L) that picks the 5L/6L poe.ninja price
-  or adds a links filter to the trade search. PoE 1 tooltips show no item level unless you hold Alt, so
-  PoE 1 searches don't filter on item level.
-- **League:** read from the in-game area overlay when it's on screen (e.g. "Forbidden Rites League");
-  otherwise poe.ninja's current league, or pick one from the menu.
-- Respects GGG's `X-Rate-Limit-*` headers.
+1. Open the wrapper source in Terminal. If you have **EE2-OCR-source.zip**, double-click it in Downloads, then run
 
-It is **read-only**: it captures the screen and calls public price APIs. It never sends keystrokes or
-clicks to the game.
+   ```sh
+   cd "$HOME/Downloads/EE2-OCR"
+   ```
 
-## How it works
+   If you already have this repository, use the directory containing `Package.swift` on the `ee2-ocr` branch instead.
+   The [developer guide](docs/DEVELOPMENT.md) also covers cloning from a Git bundle.
 
-1. A listen-only keyboard tap (plus a regular global hotkey) sees ⌃D even when GeForce NOW or Chrome has
-   grabbed the keyboard in fullscreen.
-2. ScreenCaptureKit grabs the display. Vision OCRs it in about 0.2 s on Apple Silicon.
-3. The tooltip is found as the stack of **centre-aligned** text lines on a **near-black panel**. Stash
-   tab labels, the right-aligned map overlay and world text are rejected. Text colour, normalised for
-   brightness so dimmed tooltips still work, gives the rarity and mod types.
-4. Lines are matched to trade stat IDs with fuzzy matching against the trade site's stat templates, which
-   tolerates OCR typos.
-5. If a frame looks smeared by video compression, it re-captures once.
+2. Build and install the app. **This quits any running PoEPriceCheck process and replaces `~/Applications/PoEPriceCheck.app`.**
+   Keep a copy first if you use the original app.
 
-## Download
+   ```sh
+   ./scripts/build_app.sh
+   ```
 
-Get `PoEPriceCheck-<version>-macOS.zip` from the [latest release](https://github.com/FuzzySideUp/PoEPriceCheck/releases/latest)
-(macOS 14+, universal binary), unzip it and move `PoEPriceCheck.app` to Applications. The app isn't
-notarized, so on first launch right-click it › Open › Open. Then grant the two permissions listed under
-Install below.
+   The script bundles the offline item dictionary and signs the app with an available Apple Development identity
+   or an ad hoc signature. It keeps the original PoEPriceCheck name and bundle ID for existing permission grants.
 
-## Install
+3. Start the wrapper.
 
-To build it yourself instead: macOS 14+ on Apple Silicon (built and tested on an M4 at 3840×2160), Xcode 15+ / Swift 5.10+.
+   ```sh
+   open "$HOME/Applications/PoEPriceCheck.app"
+   ```
 
-```bash
-git clone https://github.com/FuzzySideUp/PoEPriceCheck.git
-```
+   Look for the **circled dollar sign** in the menu bar. The app runs without a Dock icon or a main window.
 
-```bash
-cd PoEPriceCheck && scripts/build_app.sh
-```
+## First launch
 
-```bash
-open ~/Applications/PoEPriceCheck.app
-```
+In **System Settings → Privacy & Security**, enable the following for **PoEPriceCheck**.
+The menu bar icon links to missing permissions.
 
-The build script signs with your Apple Development certificate if you have one. That keeps the
-permissions below across rebuilds; with ad-hoc signing macOS may ask again after each rebuild.
+| Permission | Purpose |
+| --- | --- |
+| Screen Recording (Screen & System Audio Recording on some versions) | Read the visible item tooltip. |
+| Input Monitoring | Detect the shortcuts while GeForce NOW has the keyboard. |
+| Accessibility (optional) | Keep handled Control+D and Esc presses from reaching the game. Control+C still passes through. |
 
-Grant two permissions when prompted (System Settings › Privacy & Security), then quit and reopen the app:
+Choose **Quit PoEPriceCheck** from the menu bar and reopen the app after granting permissions.
 
-- **Screen & System Audio Recording:** to read the tooltip
-- **Input Monitoring:** so ⌃D works while GeForce NOW holds the keyboard in fullscreen
+## Run and check an item
 
-The dollar-sign menu-bar icon has the hotkey, league, default margin, listing status, panel size, and
-"Save captures" for debugging.
+1. Open **Exiled Exchange 2** and **PoEPriceCheck**. On later launches you can open both from Terminal.
 
-## Development
+   ```sh
+   open -a "Exiled Exchange 2"
+   open "$HOME/Applications/PoEPriceCheck.app"
+   ```
 
-```bash
-swift test --scratch-path ~/Library/Caches/PoEPriceCheck/build
-```
+2. Start **Path of Exile 2** in GeForce NOW. Open your inventory and hover a rare item until the tooltip is fully visible.
+3. Press **Control+D** once. Look for **Reading item…**, then the EE2 panel on the opposite side of the screen.
+   Check the league and rolls, select the stats you want, and click **Search**. Press **Esc** to close.
+4. To check copying, hover the item again and press **Control+C**. After **Copied item**, switch to TextEdit and paste
+   with **Command+V**. You should see the item name, rarity and modifiers.
 
-- `Fixtures/screens/` holds real GeForce NOW tooltip captures (cropped) with expected parses. The
-  fixture test runs every one through OCR, tooltip detection and parsing.
-- `POE_LIVE=1 swift test … --filter LiveTests` hits poe.ninja and the trade API.
-- `swift run --scratch-path ~/Library/Caches/PoEPriceCheck/build ocrtool <image> [cursorX cursorY] [--all] [--price]`
-  shows what the OCR sees, the parsed item, the fuzzy search, and optionally live prices.
-- With **Save captures** on, each check writes a PNG and OCR JSON to
-  `~/Library/Application Support/PoEPriceCheck/captures`. A step-by-step log is in `log.txt` next to it.
-- `ocrtool … --game poe1` uses the PoE 1 data and APIs.
-- `scripts/build_app.sh --refresh-data` re-downloads trade stats and base types (both games) after a patch.
-- If the project lives in an iCloud-synced folder, keep builds outside it (as above): Finder metadata
-  on build products breaks code signing.
+## Troubleshooting
 
-## Status
+| Symptom | What to check |
+| --- | --- |
+| No response to Control+D | Use **Control** (⌃), keep the game in front and check permissions in the dollar-sign menu. The stream window title must include both “GeForce NOW” and “Path of Exile 2” or “Path of Exile II”. The launcher alone won't trigger a check. |
+| Copy works but the panel won't open | Start or restart EE2, wait for it to finish loading and try **Open in Browser** in EE2. The wrapper uses that local interface. No extra EE2 hotkey is required. |
+| Unrecognized item or incorrect rolls | Wait for the stream to sharpen and keep the tooltip visible. Compare the copied text with the tooltip. OCR can miss digits, especially on compressed frames. |
+| Missing OCR dictionary | Run the install script and open the installed `.app`. Running the Swift executable directly skips the bundled dictionary. |
+| Permissions stopped working after a rebuild | Quit the app, re-enable access for the installed copy in System Settings and reopen it. |
 
-Early. Tested on one 4K display at 1× scaling. Other resolutions should work, but the detection thresholds
-were tuned on 4K captures. PoE 2 is the most tested; PoE 1 support is new.
+**Update** by running the install script again from the new source and reopening the app.
+**Uninstall** by quitting from the menu bar and moving `~/Applications/PoEPriceCheck.app` to the Trash.
 
-## License
+## Privacy and development
 
-MIT. See [LICENSE](LICENSE). Game data in `Data/` and the screenshots in `Fixtures/` and `docs/` show
-Path of Exile content, which belongs to Grinding Gear Games.
+The wrapper listens for shortcuts. An item check captures the display under the pointer on demand and processes
+the image in memory on your Mac. Control+D passes reconstructed text to EE2's local client. Only Control+C writes
+to the clipboard. EE2 makes its own network requests for trade data.
 
-## Disclaimer
+See the [developer guide](docs/DEVELOPMENT.md) for the code layout, tests, OCR dictionary and packaging steps.
 
-Unofficial fan project, not affiliated with or endorsed by Grinding Gear Games or NVIDIA. Price data
-comes from [poe.ninja](https://poe.ninja) and the
-official trade site ([PoE 1](https://www.pathofexile.com/trade), [PoE 2](https://www.pathofexile.com/trade2)).
-Base-type data comes from [RePoE](https://github.com/repoe-fork/repoe-fork). Use the trade API considerately.
+Based on [FuzzySideUp's PoEPriceCheck](https://github.com/FuzzySideUp/PoEPriceCheck) under the [MIT license](LICENSE).
+Game content belongs to Grinding Gear Games. This project is independent of Grinding Gear Games, NVIDIA and Exiled Exchange 2.

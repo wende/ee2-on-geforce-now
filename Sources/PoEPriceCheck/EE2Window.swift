@@ -1,0 +1,195 @@
+import AppKit
+import WebKit
+
+/// Hosts EE2's own "Open in Browser" client. A non-activating panel can join the game's
+/// fullscreen Space without moving focus to EE2's Electron window on the desktop.
+@MainActor
+final class EE2Window: NSPanel, WKNavigationDelegate {
+    static let bundleID = "com.electron.exiled-exchange-2"
+    static var client: NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first { !$0.isTerminated }
+    }
+
+    var onClose: (() -> Void)?
+    private var web: WKWebView?
+    private var ownerPID: pid_t?
+    private var endpoint: URL?
+    private var watch: Timer?
+    private var failure: Error?
+
+    init() {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: 800),
+                   styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        title = "Exiled Exchange 2"
+        isReleasedWhenClosed = false
+        isFloatingPanel = true
+        hidesOnDeactivate = false
+        level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()) + 1)
+        collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        appearance = NSAppearance(named: .darkAqua)
+    }
+
+    /// The client uses a different loopback port each launch. Ask macOS for just the
+    /// listening socket of the running EE2 process. Never probe arbitrary local ports.
+    nonisolated static func localClient(pid: pid_t) throws -> URL {
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+        process.arguments = ["-nP", "-a", "-p", String(pid), "-iTCP", "-sTCP:LISTEN", "-Fn"]
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let output = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let prefix = "n127.0.0.1:"
+        let ports = String(decoding: output, as: UTF8.self).split(separator: "\n")
+            .filter { $0.hasPrefix(prefix) }.compactMap { UInt16($0.dropFirst(prefix.count)) }
+        guard process.terminationStatus == 0, ports.count == 1, let port = ports.first, port != 0,
+              let url = URL(string: "http://127.0.0.1:\(port)/index.html") else { throw WindowError.unavailable }
+        return url
+    }
+
+    /// Start loading alongside OCR. Reuse an open client for consecutive checks.
+    func prepare() async throws {
+        guard let pid = Self.client?.processIdentifier else { throw WindowError.notRunning }
+        if ownerPID == pid, web != nil, failure == nil { return }
+        dismiss()
+        let url = try await Task.detached(priority: .userInitiated) { try Self.localClient(pid: pid) }.value
+        try Task.checkCancellation()
+        guard Self.client?.processIdentifier == pid else { throw WindowError.unavailable }
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.add(CloseHandler(self), name: "priceClosed")
+        let view = FirstMouseWebView(frame: contentLayoutRect, configuration: config)
+        view.navigationDelegate = self
+        endpoint = url
+        ownerPID = pid
+        web = view
+        contentView = view
+        view.load(URLRequest(url: url, timeoutInterval: 8))
+    }
+
+    /// Use the same input event as a manual paste. Pass text as a WebKit argument,
+    /// never as JavaScript source. EE2 mounts its widgets after loading its databases.
+    func present(_ text: String, on screen: NSScreen, cursor: CGPoint,
+                 whileActive: @escaping @MainActor () -> Bool) async throws {
+        guard let view = web, let url = endpoint, let pid = ownerPID else { throw WindowError.unavailable }
+        let deadline = ContinuousClock.now + .seconds(10)
+        while ContinuousClock.now < deadline {
+            try Task.checkCancellation()
+            guard view === web else { throw CancellationError() }
+            if let failure { throw failure }
+            if view.url == url, !view.isLoading {
+                guard Self.client?.processIdentifier == pid else { throw WindowError.unavailable }
+                let width = try await view.callAsyncJavaScript(Self.paste, arguments: ["item": text],
+                                                              contentWorld: .page) as? NSNumber
+                try Task.checkCancellation()
+                guard view === web else { throw CancellationError() }
+                if let width, width.doubleValue > 0 {
+                    guard whileActive() else { dismiss(); throw CancellationError() }
+                    let bounds = screen.visibleFrame.insetBy(dx: 12, dy: 12)
+                    let w = min(bounds.width, ceil(width.doubleValue))
+                    let x = cursor.x > bounds.midX ? bounds.minX : bounds.maxX - w
+                    setFrame(NSRect(x: x, y: bounds.minY, width: w, height: bounds.height), display: true)
+                    orderFrontRegardless()
+                    // The launcher can stay open after the game stream closes.
+                    watch?.invalidate()
+                    watch = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] timer in
+                        MainActor.assumeIsolated {
+                            guard let self else { timer.invalidate(); return }
+                            if !whileActive() || Self.client?.processIdentifier != pid { self.close() }
+                        }
+                    }
+                    return
+                }
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        throw WindowError.notReady
+    }
+
+    private static let paste = """
+        const input = document.querySelector('#overlay-window textarea[placeholder][rows="1"]');
+        const panel = document.getElementById('price-window');
+        if (!input || !panel) return 0;
+        input.value = item;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await Promise.resolve();
+        if (!panel.offsetWidth) throw new Error('EE2 did not open the price check');
+        if (!panel.dataset.watchingClose) {
+            panel.dataset.watchingClose = '1';
+            new MutationObserver(() => {
+                if (!panel.offsetWidth && input.offsetWidth) window.webkit.messageHandlers.priceClosed.postMessage(true);
+            }).observe(panel.parentElement, { attributes: true, attributeFilter: ['style'] });
+        }
+        return panel.offsetWidth;
+        """
+
+    // Closing the native panel also disconnects this browser client from EE2.
+    func dismiss() {
+        watch?.invalidate()
+        watch = nil
+        orderOut(nil)
+        web?.stopLoading()
+        web?.navigationDelegate = nil
+        contentView = nil
+        web = nil
+        ownerPID = nil
+        endpoint = nil
+        failure = nil
+    }
+
+    override func close() {
+        dismiss()
+        super.close()
+        onClose?()
+    }
+
+    private final class CloseHandler: NSObject, WKScriptMessageHandler {
+        weak var panel: EE2Window?
+        init(_ panel: EE2Window) { self.panel = panel }
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            if message.frameInfo.isMainFrame, message.webView === panel?.web { panel?.close() }
+        }
+    }
+
+    private final class FirstMouseWebView: WKWebView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let url = action.request.url
+        if let url, url == endpoint, action.targetFrame?.isMainFrame == true {
+            decisionHandler(.allow)
+            return
+        }
+        if let url, url.scheme == "https", action.targetFrame == nil || action.navigationType == .linkActivated {
+            NSWorkspace.shared.open(url)
+        }
+        decisionHandler(.cancel)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if webView === web { failure = error }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if webView === web { failure = error }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if webView === web { failure = WindowError.notReady }
+    }
+
+    enum WindowError: LocalizedError {
+        case notRunning, unavailable, notReady
+        var errorDescription: String? {
+            switch self {
+            case .notRunning: return "Open Exiled Exchange 2 first."
+            case .unavailable: return "Couldn't find the Exiled Exchange 2 local client. Restart EE2 and try again."
+            case .notReady: return "EE2 didn't load its price check. Check Open in Browser in EE2."
+            }
+        }
+    }
+}

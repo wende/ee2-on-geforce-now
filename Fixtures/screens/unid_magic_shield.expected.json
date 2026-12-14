@@ -1,1 +1,12 @@
-{"baseType":"Noble Tower Shield","cursor":[417,830],"rarity":"magic","unidentified":true}
+{
+  "baseType": "Noble Tower Shield",
+  "cursor": [
+    417,
+    830
+  ],
+  "rarity": "magic",
+  "unidentified": true,
+  "itemLines": [
+    "Unidentified (Tier 5)"
+  ]
+}
