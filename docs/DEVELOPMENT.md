@@ -6,10 +6,10 @@ The package uses system frameworks and has no external Swift dependencies.
 
 ## Get a working copy
 
-The wrapper lives on `ee2-ocr`. If you have `EE2-OCR.bundle`, run these commands from its directory.
+The wrapper lives on `main`. If you have `EE2-OCR.bundle`, run these commands from its directory.
 
 ```sh
-git clone --branch ee2-ocr EE2-OCR.bundle EE2-OCR
+git clone --branch main EE2-OCR.bundle EE2-OCR
 cd EE2-OCR
 git status --short --branch
 ```
@@ -104,13 +104,13 @@ Review the dictionary changes and include the generated JSON in the commit so no
 
 ## Package a committed version
 
-Run on `ee2-ocr` with a clean working tree. Both files include only committed content. The ZIP contains the
+Run on `main` with a clean working tree. Both files include only committed content. The ZIP contains the
 current source tree and the bundle also preserves history.
 
 ```sh
 mkdir -p build
 git archive --format=zip --prefix=EE2-OCR/ --output=build/EE2-OCR-source.zip HEAD
-git bundle create build/EE2-OCR.bundle HEAD refs/heads/ee2-ocr
+git bundle create build/EE2-OCR.bundle HEAD refs/heads/main
 git bundle verify build/EE2-OCR.bundle
 unzip -tq build/EE2-OCR-source.zip
 ```

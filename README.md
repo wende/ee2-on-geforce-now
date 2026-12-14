@@ -25,7 +25,14 @@ EE2's own price checker over the stream, including in fullscreen. EE2 handles le
    cd "$HOME/Downloads/EE2-OCR"
    ```
 
-   If you already have this repository, use the directory containing `Package.swift` on the `ee2-ocr` branch instead.
+   To clone the private repository with an authorized GitHub account instead, run
+
+   ```sh
+   git clone https://github.com/wende/ee2-on-geforce-now.git
+   cd ee2-on-geforce-now
+   ```
+
+   If you already have a clone, use the directory containing `Package.swift` on `main`.
    The [developer guide](docs/DEVELOPMENT.md) also covers cloning from a Git bundle.
 
 2. Build and install the app. **This quits any running PoEPriceCheck process and replaces `~/Applications/PoEPriceCheck.app`.**
