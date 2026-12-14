@@ -16,23 +16,26 @@ enum Shortcut: Equatable {
     }
 }
 
-/// A HID tap sees the shortcuts even while GeForce NOW has captured the keyboard.
+/// Some fullscreen and remote input reaches the annotated session without passing
+/// through the HID tap. Listen once, just before delivery to the application.
 /// Accessibility lets us keep handled Control+D and Esc presses out of the game.
 final class KeyTap {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var swallowed = Set<Int>()
     private let handle: @MainActor (Shortcut) -> Bool
-    let active = AXIsProcessTrusted()
+    let active: Bool
+    var isEnabled: Bool { tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false }
 
     static var permitted: Bool { IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted }
     static func requestPermission() { IOHIDRequestAccess(kIOHIDRequestTypeListenEvent) }
 
-    init?(handle: @escaping @MainActor (Shortcut) -> Bool) {
+    init?(active: Bool, handle: @escaping @MainActor (Shortcut) -> Bool) {
+        self.active = active
         self.handle = handle
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
         let refcon = Unmanaged.passUnretained(self).toOpaque()
-        tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap,
+        tap = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .headInsertEventTap,
                                 options: active ? .defaultTap : .listenOnly,
                                 eventsOfInterest: mask, callback: { _, type, event, context in
             guard let context else { return Unmanaged.passUnretained(event) }
@@ -59,13 +62,15 @@ final class KeyTap {
             return Unmanaged.passUnretained(event)
         }, userInfo: refcon)
         guard let tap else { return nil }
-        source = CFMachPortCreateRunLoopSource(nil, tap, 0)
+        guard let source = CFMachPortCreateRunLoopSource(nil, tap, 0) else { return nil }
+        self.source = source
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
+        guard isEnabled else { return nil }
     }
 
     deinit {
-        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        if let tap { CFMachPortInvalidate(tap) }
     }
 }

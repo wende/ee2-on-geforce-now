@@ -1,7 +1,7 @@
-# Developing EE2 OCR
+# Developing EE2 on GeForce NOW
 
-The [Swift package](../Package.swift) has two targets for macOS 14 and later. **PoECore** turns a screenshot
-into item text. **PoEPriceCheck** owns the menu bar, shortcuts, screen capture, clipboard and floating EE2 window.
+The [Swift package](../Package.swift) has two production targets for macOS 14 and later. **PoECore** turns a screenshot
+into item text. **EE2OnGeForceNOW** owns the menu bar, shortcuts, screen capture, clipboard and floating EE2 window.
 The package uses system frameworks and has no external Swift dependencies.
 
 ## Get a working copy
@@ -18,16 +18,51 @@ The bundle contains Git history. Its clone uses the local bundle file as `origin
 extract `EE2-OCR-source.zip` and enter the `EE2-OCR` directory. For installation, permissions and running the
 menu bar app, see the [README](../README.md).
 
+### Upgrading a locally patched clone
+
+The annotated session tap fix is on `main` and the executable target has moved. If you applied the fix by
+hand to 0.1, first inspect your changes.
+
+```sh
+git status --short --branch
+git diff HEAD -- Sources/PoEPriceCheck/KeyTap.swift
+```
+
+If you're on `main` and the only change is the event tap location, save it in a stash before pulling.
+
+```sh
+git stash push -m "Local 0.1 shortcut fix" -- Sources/PoEPriceCheck/KeyTap.swift
+git pull --ff-only
+./scripts/build_app.sh
+open "$HOME/Applications/EE2 on GeForce NOW.app"
+```
+
+Leave that stash unapplied. The fix is already in [KeyTap.swift](../Sources/EE2OnGeForceNOW/KeyTap.swift).
+For other local edits, review and preserve them separately before updating.
+
 ## Trace an item check
 
 | Stage | Code | Behavior |
 | --- | --- | --- |
-| Startup | [main.swift](../Sources/PoEPriceCheck/main.swift), [KeyTap.swift](../Sources/PoEPriceCheck/KeyTap.swift) | Load the dictionary, install the status menu and keyboard event tap, and warm up Vision. The tap ignores auto-repeat and matches exact modifiers. |
-| Capture | [GameSession.swift](../Sources/PoEPriceCheck/GameSession.swift) | Save the frontmost stream window, screen and cursor at key-down. ScreenCaptureKit captures the full display under the pointer, excluding this app. Stash tooltips can be far from the item. |
+| Startup | [main.swift](../Sources/EE2OnGeForceNOW/main.swift), [KeyTap.swift](../Sources/EE2OnGeForceNOW/KeyTap.swift) | Load the dictionary, install the status menu and keyboard event tap, and warm up Vision. The tap ignores auto-repeat and matches exact modifiers. |
+| Capture | [GameSession.swift](../Sources/EE2OnGeForceNOW/GameSession.swift) | Save the frontmost stream window, screen and cursor at key-down. ScreenCaptureKit captures the full display under the pointer, excluding this app. Stash tooltips can be far from the item. |
 | Recognition | [TooltipReader.swift](../Sources/PoECore/TooltipReader.swift), [ItemParser.swift](../Sources/PoECore/ItemParser.swift), [GameData.swift](../Sources/PoECore/GameData.swift) | Find aligned Vision text lines, use tooltip colors and layout to infer item fields, and match names and modifiers against the dictionary. |
 | Output | [ItemText.swift](../Sources/PoECore/ItemText.swift) | Reject unrecognized items. Format plain text for the clipboard or advanced text with modifier headers for EE2. OCR cannot reliably infer every prefix, suffix or tier. |
-| Coordination | [ItemCheck.swift](../Sources/PoEPriceCheck/ItemCheck.swift), [Toast.swift](../Sources/PoEPriceCheck/Toast.swift) | Show progress immediately and load EE2 alongside OCR for Control+D. Retry an unrecognized frame once, at least 300 ms after the first attempt began. A newer request or Esc cancels pending work. |
-| Display | [EE2Window.swift](../Sources/PoEPriceCheck/EE2Window.swift) | Host EE2 in a nonactivating AppKit panel on the side opposite the cursor. Reuse an open panel for the next check. Close it when the stream loses focus or EE2 exits. |
+| Coordination | [ItemCheck.swift](../Sources/EE2OnGeForceNOW/ItemCheck.swift), [Toast.swift](../Sources/EE2OnGeForceNOW/Toast.swift) | Show progress immediately and load EE2 alongside OCR for Control+D. Retry an unrecognized frame once, at least 300 ms after the first attempt began. A newer request or Esc cancels pending work. |
+| Display | [EE2Window.swift](../Sources/EE2OnGeForceNOW/EE2Window.swift) | Host EE2 in a nonactivating AppKit panel on the side opposite the cursor. Reuse an open panel for the next check. Close it when the stream loses focus or EE2 exits. |
+
+### Diagnose a silent shortcut
+
+Use one [annotated session tap](https://developer.apple.com/documentation/coregraphics/cgeventtaplocation)
+for both shortcuts. The earlier HID tap missed input in a reported fullscreen session. Installing both could
+process a single key twice. If the active tap fails, Input Monitoring can still provide a listen-only tap.
+Only handled Control+D and Esc presses can be swallowed. Control+C always passes through.
+
+The menu reports the last matching shortcut before the game-title check. Missing Screen Recording access
+can hide the title itself. A positive preflight alone leaves capture untested. Both the menu test and item
+checks use ScreenCaptureKit. A [permission denial](https://developer.apple.com/documentation/screencapturekit/scstreamerror/code)
+survives a positive preflight, while cancellation leaves the previous status intact. Other capture errors
+have a separate status. See [macOS recovery](MACOS.md) for stale grants and EE2 signing issues.
 
 ### When EE2 changes
 
@@ -53,22 +88,32 @@ From the repository root, run the offline suite.
 swift test -c release
 ```
 
-It covers shortcut matching, eligible window titles, synthetic tooltips, real screenshots, parsing and both
-text formats. The EE2 test is skipped by default. To run just that test, start EE2 in English on a Mac
+It covers shortcut matching, permission states, eligible window titles, synthetic tooltips, real screenshots,
+parsing and both text formats. Two system tests are opt-in. To test EE2, start it in English on a Mac
 with a graphical session, then run
 
 ```sh
 POE_EE2_LIVE=1 swift test -c release --filter EE2WindowTests
 ```
 
-The [integration test](../Tests/PoEPriceCheckTests/EE2WindowTests.swift) briefly displays the real EE2 panel.
+The [integration test](../Tests/EE2OnGeForceNOWTests/EE2WindowTests.swift) briefly displays the real EE2 panel.
 It checks a ring and then gloves, the panel's fullscreen settings, clipboard preservation and dismissal after
-simulated focus loss. Avoid changing the clipboard during the test. Run `POE_EE2_LIVE=1 swift test -c release`
-for both suites together.
+simulated focus loss. Avoid changing the clipboard during the test.
+
+The [keyboard test](../Tests/EE2OnGeForceNOWTests/ShortcutTests.swift) requires the test runner to have
+Input Monitoring access. It checks the enabled tap location and key-down/up mask using WindowServer, first
+in listen-only mode and then in active mode if Accessibility is available. It sends no keys.
+
+```sh
+POE_INPUT_LIVE=1 swift test -c release --filter ShortcutTests
+POE_INPUT_LIVE=1 POE_EE2_LIVE=1 swift test -c release
+```
 
 For a manual check, follow [Run and check an item](../README.md#run-and-check-an-item) in a fullscreen stream.
-Verify that moving the pointer leaves the panel open, switching away dismisses it, and pressing Control+D
-in the GeForce NOW launcher does nothing. These checks cover keyboard permissions and macOS Spaces.
+Repeat with a directly attached keyboard and remote-control input when available. Check the received time
+in the menu for both shortcuts. Verify one panel per press, Control+C copying, Esc dismissal, and that moving
+the pointer leaves the panel open. Switching away should dismiss it. The launcher should pass through the
+keys without a panel, toast or clipboard change.
 
 ### Add a screenshot case
 
@@ -86,8 +131,16 @@ swift test -c release --filter FixtureOCRTests
 
 The [installer](../scripts/build_app.sh) uses [Data/poe2.json](../Data/poe2.json) for normal builds.
 It stages and verifies the signed app before replacing the installed copy. Machine-specific overrides for
-`SCRATCH`, `APP` and `BUNDLE_ID` can go in `scripts/local.env`. The installer sources this ignored file as
-shell code. Use only settings you trust. Changing `APP` still stops running processes named `PoEPriceCheck`.
+`SCRATCH`, `APP`, `BUNDLE_ID` and `SIGNING_IDENTITY` can go in `scripts/local.env`. The installer sources this
+ignored file as shell code. Use only settings you trust. It stops the executable at the install path.
+Only a default installation migrates the old wrapper, checking the bundle ID and EE2 capture description
+before archiving it. The installer also checks the signature of EE2 in `/Applications` without modifying it.
+
+By default the installer uses the first valid Apple Development identity, falling back to ad hoc signing.
+To pin an identity, run `security find-identity -v -p codesigning` and set `SIGNING_IDENTITY` to the chosen
+certificate's 40-character hash in `scripts/local.env`. Use `SIGNING_IDENTITY=-` to test ad hoc signing.
+The build version uses the executable's modification time. Reinstalling an unchanged build can keep
+the same ad hoc signature. Changed ad hoc builds can require fresh grants.
 
 After a game update, use the following command only when you want to **replace the dictionary and reinstall the app**.
 It needs network access, `curl` and Python 3.

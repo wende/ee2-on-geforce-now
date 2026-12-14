@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "PoEPriceCheck",
+    name: "EE2OnGeForceNOW",
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "PoECore"),
-        .executableTarget(name: "PoEPriceCheck", dependencies: ["PoECore"]),
+        .executableTarget(name: "EE2OnGeForceNOW", dependencies: ["PoECore"]),
         .testTarget(name: "PoECoreTests", dependencies: ["PoECore"]),
-        .testTarget(name: "PoEPriceCheckTests", dependencies: ["PoEPriceCheck", "PoECore"]),
+        .testTarget(name: "EE2OnGeForceNOWTests", dependencies: ["EE2OnGeForceNOW", "PoECore"]),
     ]
 )

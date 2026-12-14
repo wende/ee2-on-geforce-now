@@ -5,6 +5,7 @@ import PoECore
 @MainActor
 final class ItemCheck {
     private let data: GameData
+    let capture = ScreenCapture()
     private let window = EE2Window()
     private let toast = Toast()
     private var task: Task<Void, Never>?
@@ -26,7 +27,11 @@ final class ItemCheck {
             dismiss()
             return true
         }
-        guard let game = GameSession() else { return false }
+        guard let game = GameSession() else {
+            // Screen Recording can also hide other apps' window titles.
+            capture.refresh()
+            return false
+        }
         task?.cancel()
         task = Task { await run(key, in: game) }
         return true
@@ -80,10 +85,10 @@ final class ItemCheck {
         for attempt in 0...1 {
             if attempt == 1 { try await Task.sleep(until: retry, clock: .continuous) }
             try Task.checkCancellation()
-            let shot = try await game.capture()
+            let image = try await capture.image(on: game.screen) { game.isActive }
             try Task.checkCancellation()
-            let text = try await Task.detached(priority: .userInitiated) { [data] in
-                try ItemTextFormatter(data: data, style: style).read(image: shot.image, cursor: shot.cursor)
+            let text = try await Task.detached(priority: .userInitiated) { [data, cursor = game.imageCursor] in
+                try ItemTextFormatter(data: data, style: style).read(image: image, cursor: cursor)
             }.value
             try Task.checkCancellation()
             guard game.isActive else { throw CancellationError() }

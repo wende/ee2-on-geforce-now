@@ -1,4 +1,4 @@
-# EE2 OCR for GeForce NOW
+# EE2 on GeForce NOW
 
 Check **Path of Exile 2** items in **Exiled Exchange 2 (EE2)** while playing through GeForce NOW on a Mac.
 Hover an item and press **Control+D**. The wrapper reads the English tooltip with Apple Vision and opens
@@ -35,28 +35,37 @@ EE2's own price checker over the stream, including in fullscreen. EE2 handles le
    If you already have a clone, use the directory containing `Package.swift` on `main`.
    The [developer guide](docs/DEVELOPMENT.md) also covers cloning from a Git bundle.
 
-2. Build and install the app. **This quits any running PoEPriceCheck process and replaces `~/Applications/PoEPriceCheck.app`.**
-   Keep a copy first if you use the original app.
+2. Build and install the wrapper. This quits and replaces the installed copy in `~/Applications`.
 
    ```sh
    ./scripts/build_app.sh
    ```
 
-   The script bundles the offline item dictionary and signs the app with an available Apple Development identity
-   or an ad hoc signature. It keeps the original PoEPriceCheck name and bundle ID for existing permission grants.
+   The installer bundles the offline item dictionary. It prints a warning if it uses **ad hoc signing**.
+   After an ad hoc rebuild, macOS can reject existing permissions even while their switches show **On**.
+   See [Restore access after a rebuild](#restore-access-after-a-rebuild).
+
+   When upgrading from 0.1, the installer archives the old `~/Applications/PoEPriceCheck.app` in
+   `~/Library/Application Support/EE2 on GeForce NOW/Backups/` and prints the ZIP path. Update any login
+   item or Dock shortcut that pointed to the old copy.
 
 3. Start the wrapper.
 
    ```sh
-   open "$HOME/Applications/PoEPriceCheck.app"
+   open "$HOME/Applications/EE2 on GeForce NOW.app"
    ```
 
    Look for the **circled dollar sign** in the menu bar. The app runs without a Dock icon or a main window.
 
 ## First launch
 
-In **System Settings → Privacy & Security**, enable the following for **PoEPriceCheck**.
-The menu bar icon links to missing permissions.
+For price checks, launch **Exiled Exchange 2** from `/Applications` and grant **EE2** its own
+Accessibility access if it asks. Wait about 20 seconds and try **Open in Browser** in EE2.
+If EE2 quits or keeps asking even with access enabled, see [EE2 quits at startup](#ee2-quits-at-startup).
+You can still use Control+C without EE2.
+
+In **System Settings → Privacy & Security**, enable the following for **EE2 on GeForce NOW**.
+On some macOS versions, Accessibility is under **Device Control and Data Access**.
 
 | Permission | Purpose |
 | --- | --- |
@@ -64,15 +73,18 @@ The menu bar icon links to missing permissions.
 | Input Monitoring | Detect the shortcuts while GeForce NOW has the keyboard. |
 | Accessibility (optional) | Keep handled Control+D and Esc presses from reaching the game. Control+C still passes through. |
 
-Choose **Quit PoEPriceCheck** from the menu bar and reopen the app after granting permissions.
+Choose **Quit EE2 on GeForce NOW** and reopen the wrapper after changing permissions.
+Open the dollar-sign menu and choose **Test Screen Recording…**. It captures one frame of the main
+screen and discards it. Look for **Screen Recording verified** and **Listening** in the menu.
+An exclamation mark beside the dollar sign means the keyboard listener or screen capture needs attention.
 
 ## Run and check an item
 
-1. Open **Exiled Exchange 2** and **PoEPriceCheck**. On later launches you can open both from Terminal.
+1. Open **Exiled Exchange 2** and **EE2 on GeForce NOW**. On later launches you can open both from Terminal.
 
    ```sh
    open -a "Exiled Exchange 2"
-   open "$HOME/Applications/PoEPriceCheck.app"
+   open "$HOME/Applications/EE2 on GeForce NOW.app"
    ```
 
 2. Start **Path of Exile 2** in GeForce NOW. Open your inventory and hover a rare item until the tooltip is fully visible.
@@ -85,20 +97,49 @@ Choose **Quit PoEPriceCheck** from the menu bar and reopen the app after grantin
 
 | Symptom | What to check |
 | --- | --- |
-| No response to Control+D | Use **Control** (⌃), keep the game in front and check permissions in the dollar-sign menu. The stream window title must include both “GeForce NOW” and “Path of Exile 2” or “Path of Exile II”. The launcher alone won't trigger a check. |
+| Neither shortcut responds | Press **Control** (⌃) + D once and check the time next to **Listening** in the dollar-sign menu. If it didn't change, check Input Monitoring and try a directly attached keyboard to rule out remote input filtering. |
+| The shortcut time changed but nothing appeared | Run **Test Screen Recording…**. If it works, check the frontmost stream title for “GeForce NOW” and either “Path of Exile 2” or “Path of Exile II”. The launcher alone won't trigger a check. |
+| Screen Recording blocked | Follow [Restore access after a rebuild](#restore-access-after-a-rebuild), even if the switch is on. |
 | Copy works but the panel won't open | Start or restart EE2, wait for it to finish loading and try **Open in Browser** in EE2. The wrapper uses that local interface. No extra EE2 hotkey is required. |
 | Unrecognized item or incorrect rolls | Wait for the stream to sharpen and keep the tooltip visible. Compare the copied text with the tooltip. OCR can miss digits, especially on compressed frames. |
 | Missing OCR dictionary | Run the install script and open the installed `.app`. Running the Swift executable directly skips the bundled dictionary. |
-| Permissions stopped working after a rebuild | Quit the app, re-enable access for the installed copy in System Settings and reopen it. |
 
-**Update** by running the install script again from the new source and reopening the app.
-**Uninstall** by quitting from the menu bar and moving `~/Applications/PoEPriceCheck.app` to the Trash.
+### Restore access after a rebuild
+
+1. Quit the wrapper. Remove the stale entry for the affected permission in Privacy & Security,
+   including any entry still listed as **PoEPriceCheck** for this wrapper.
+2. Reopen `~/Applications/EE2 on GeForce NOW.app` to request access. If the picker disables **Open**,
+   use the [app-specific reset commands](docs/MACOS.md#reset-a-wrapper-permission) to get a fresh prompt.
+   Screen Recording and Input Monitoring are separate grants. Re-enable optional Accessibility separately.
+3. Quit and reopen the wrapper again, then run **Test Screen Recording…** and check **Listening**.
+
+Use the same Apple Development identity for each build when available. The [developer guide](docs/DEVELOPMENT.md#build-and-update-the-dictionary)
+explains how to choose one.
+
+### EE2 quits at startup
+
+If EE2 exits after about 15 seconds or the installer reports a signature warning, check the EE2 bundle.
+
+```sh
+codesign --verify --deep --strict --verbose=1 "/Applications/Exiled Exchange 2.app"
+```
+
+We reproduced a bundle signature failure in the [official 1.0.101 universal DMG](https://github.com/Kvan7/Exiled-Exchange-2/releases/tag/v1.0.101).
+See [EE2 on macOS](docs/MACOS.md#exiled-exchange-2-quits-at-startup) for the verified checksum, recovery options
+and how to reset only EE2's Accessibility grant. The installer leaves EE2 and your privacy settings unchanged.
+
+## Update or uninstall
+
+To update an unmodified clone, run `git pull --ff-only` on `main`, rerun the installer and reopen the wrapper.
+If your clone has the one-line event tap fix from 0.1, [save it before updating](docs/DEVELOPMENT.md#upgrading-a-locally-patched-clone).
+To uninstall, quit from the menu bar and move `~/Applications/EE2 on GeForce NOW.app` to the Trash.
 
 ## Privacy and development
 
-The wrapper listens for shortcuts. An item check captures the display under the pointer on demand and processes
-the image in memory on your Mac. Control+D passes reconstructed text to EE2's local client. Only Control+C writes
-to the clipboard. EE2 makes its own network requests for trade data.
+The wrapper keeps only the last matching Control+D or Control+C and its time in memory, even outside the game.
+An item check captures the display under the pointer on demand and processes the image in memory on your Mac.
+Control+D passes reconstructed text to EE2's local client. Only Control+C writes to the clipboard.
+EE2 makes its own network requests for trade data.
 
 See the [developer guide](docs/DEVELOPMENT.md) for the code layout, tests, OCR dictionary and packaging steps.
 

@@ -3,7 +3,7 @@ import ImageIO
 import WebKit
 import XCTest
 import PoECore
-@testable import PoEPriceCheck
+@testable import EE2OnGeForceNOW
 
 final class EE2WindowTests: XCTestCase {
     /// Opt in with EE2 running in English. Exercises its real browser client over loopback.
