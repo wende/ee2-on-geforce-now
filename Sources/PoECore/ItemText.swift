@@ -95,15 +95,24 @@ public struct ItemTextFormatter: Sendable {
         if let r = item.requirements { sections.append([requirementsLine(r)]) }
         if let il = item.itemLevel { sections.append(["Item Level: \(il)"]) }
 
-        // The game puts enchants (anoints included) and runes in sections of their own.
-        let isEnchant: (ModLine) -> Bool = { $0.kind == .enchant || ($0.kind == .rune && Self.isAnoint($0.text)) }
-        let enchants = item.mods.filter(isEnchant)
-        let runes = item.mods.filter { $0.kind == .rune && !isEnchant($0) }
-        let implicits = item.mods.filter { $0.kind == .implicit }
-        let explicits = item.mods.filter { ![.enchant, .rune, .implicit].contains($0.kind) }
-        for group in [enchants, runes, implicits, explicits] {
-            sections.append(group.map { modText($0, rarity: item.rarity) })
+        // EE2 recognises granted skills by the first line of their own section.
+        // Wrapping one in an implicit/explicit header leaves it without a trade ID.
+        let skills = item.mods.filter {
+            style == .advanced && ($0.kind == .implicit || $0.kind == .explicit) &&
+                $0.text.lowercased().hasPrefix("grants skill:")
         }
+        let mods = item.mods.filter { !skills.contains($0) }
+        let isEnchant: (ModLine) -> Bool = { $0.kind == .enchant || ($0.kind == .rune && Self.isAnoint($0.text)) }
+        let enchants = mods.filter(isEnchant)
+        let runes = mods.filter { $0.kind == .rune && !isEnchant($0) }
+        let implicits = mods.filter { $0.kind == .implicit }
+        let explicits = mods.filter { ![.enchant, .rune, .implicit].contains($0.kind) }
+        let render = { (mod: ModLine) in modText(mod, rarity: item.rarity) }
+        sections.append(enchants.map(render))
+        sections.append(runes.map(render))
+        sections += skills.map { [canonicalText($0.text)] }
+        sections.append(implicits.map(render))
+        sections.append(explicits.map(render))
 
         if item.unidentified {
             let tier = item.properties["Unidentified Tier"].map { " (Tier \($0))" } ?? ""

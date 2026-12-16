@@ -138,6 +138,47 @@ final class ItemTextTests: XCTestCase {
         XCTAssertTrue(text.contains("16% reduced Attribute Requirements (enchant)\n--------\n15% increased Spirit (rune)"))
     }
 
+    func testRuneDamageStaysSeparateFromPropertiesAndExplicitDamage() throws {
+        var lines = TestData.lines("""
+        Fate Hoof
+        Primal Talisman
+        --------
+        Cold Damage: 6-10
+        --------
+        Adds 6 to 10 Cold Damage
+        --------
+        Adds 2 to 6 Physical Damage
+        """, color: .rare)
+        lines[5].color = .enchant
+        let item = TestData.parser.parse(lines)
+        let ee2 = ItemTextFormatter(data: TestData.gameData, style: .advanced)
+        for format in [formatter, ee2] {
+            let text = try XCTUnwrap(format.format(item))
+            XCTAssertTrue(text.contains("Cold Damage: 6-10\n--------\nAdds 6 to 10 Cold Damage (rune)\n--------\n"))
+            XCTAssertTrue(text.hasSuffix("Adds 2 to 6 Physical Damage\n"))
+        }
+    }
+
+    func testRuneAndGrantedSkillHaveSeparateEE2Sections() throws {
+        var item = TestData.parser.parse(TestData.lines("Victory Smasher\nShrine Sceptre", color: .rare))
+        item.mods = [
+            ModLine(text: "15% increased Spirit", kind: .rune),
+            ModLine(text: "Grants Skill: Level 18 Purity of Fire", kind: .implicit),
+            ModLine(text: "+140 to maximum Mana", kind: .explicit)
+        ]
+        let ee2 = ItemTextFormatter(data: TestData.gameData, style: .advanced)
+        XCTAssertTrue(try XCTUnwrap(ee2.format(item)).hasSuffix("""
+        15% increased Spirit (rune)
+        --------
+        Grants Skill: Level 18 Purity of Fire
+        --------
+        { Modifier }
+        +140 to maximum Mana
+
+        """))
+        XCTAssertTrue(try XCTUnwrap(formatter.format(item)).contains("Purity of Fire (implicit)"))
+    }
+
     func testCurrency() {
         let text = formatter.format(TestData.parser.parse(TestData.lines("""
         Exalted Orb

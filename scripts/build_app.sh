@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 NAME="EE2 on GeForce NOW"
 PRODUCT=EE2OnGeForceNOW
-VERSION=0.2.1
+VERSION=0.2.2
 SCRATCH="$HOME/Library/Caches/$PRODUCT/build"
 APP="$HOME/Applications/$NAME.app"
 # Keep the prior bundle ID so builds signed with the same certificate can retain grants.

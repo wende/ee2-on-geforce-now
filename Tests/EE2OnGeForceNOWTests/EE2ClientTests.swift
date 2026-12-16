@@ -6,6 +6,70 @@ import XCTest
 /// network access, clipboard, keyboard events or windows are needed.
 @MainActor
 final class EE2ClientTests: XCTestCase {
+    func testRuneFilterKeepsDamageRangeAndUsesEE2TradeValue() async throws {
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 460, height: 800))
+        let result = try await web.callAsyncJavaScript(#"""
+            document.body.innerHTML = '<div id="app"><div id="overlay-window">' +
+                '<textarea rows="1" placeholder="item"></textarea><div id="price-window"><form></form></div></div></div>';
+            const paste = async item => { \#(EE2Window.paste) };
+            const rawText = 'Rarity: Rare\nFate Hoof\nPrimal Talisman\n--------\nAdds 6 to 10 Cold Damage (rune)\n';
+            const ref = 'Adds # to # Cold Damage';
+            const id = 'rune.stat_1037193709';
+            const sources = [{stat: {translation: {string: ref}}, contributes: {value: 8}}];
+            const cold = {type: 'rune', stat: {ref, better: 1, trade: {ids: {rune: [id]}}}, sources};
+            const dps = {tag: 'property', tradeId: ['item.total_dps'], roll: {value: 77}, disabled: false};
+            const stats = [dps];
+            const props = {stats, item: {rawText, statsByType: [
+                cold, {...cold, type: 'explicit'}, {...cold, stat: {ref, trade: {ids: {}}}}
+            ]}};
+            document.getElementById('app')._vnode = {component: {subTree: {children: [
+                {component: {type: {name: 'FiltersBlock'}, props}}
+            ]}}};
+            await paste(rawText);
+            const rune = stats[1];
+            const checks = [stats.length === 2, stats[0] === dps && !dps.disabled && dps.roll.value === 77,
+                rune?.tag === 'rune' && rune.disabled, rune?.tradeId[0] === id,
+                rune?.text === 'Adds 6 to 10 Cold Damage', rune?.roll.min === 8, rune?.sources === sources];
+            if (rune) rune.disabled = false;
+            await paste(rawText);
+            checks.push(stats.length === 2 && stats[1] === rune && !rune.disabled);
+            return checks;
+            """#, arguments: [:], contentWorld: .page)
+        XCTAssertEqual(result as? [Bool], Array(repeating: true, count: 8))
+    }
+
+    func testRuneFiltersWaitForTheCurrentItemOnly() async throws {
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 460, height: 800))
+        let result = try await web.callAsyncJavaScript(#"""
+            document.body.innerHTML = '<div id="app"><div id="overlay-window">' +
+                '<textarea rows="1" placeholder="item"></textarea><div id="price-window">Loading leagues…</div></div></div>';
+            const paste = async item => { \#(EE2Window.paste) };
+            const panel = document.getElementById('price-window');
+            const rawText = 'Rarity: Rare\nShrine Sceptre\n--------\n15% increased Spirit (rune)\n';
+            const ref = '#% increased Spirit';
+            const sources = [{stat: {translation: {string: ref}}, contributes: {value: 15}}];
+            const stat = {ref, trade: {ids: {rune: ['rune.stat_3984865854']}}};
+            const stats = [];
+            const props = {stats, item: {rawText, statsByType: [{type: 'rune', stat, sources}]}};
+            await paste(rawText);
+            await paste('Rarity: Rare\nStorm Loop\nGold Ring');
+            document.getElementById('app')._vnode = {component: {type: {name: 'FiltersBlock'}, props}};
+            panel.innerHTML = '<form></form>';
+            await Promise.resolve();
+            const counts = [stats.length];
+            await paste(rawText.replace('Shrine', 'Other'));
+            counts.push(stats.length);
+            panel.textContent = 'Loading leagues…';
+            await paste(rawText);
+            counts.push(stats.length);
+            panel.innerHTML = '<form></form>';
+            await Promise.resolve();
+            counts.push(stats.length);
+            return counts;
+            """#, arguments: [:], contentWorld: .page)
+        XCTAssertEqual(result as? [Int], [0, 0, 0, 1])
+    }
+
     func testOverviewSkipsIncompletePricesWithoutChangingTradeResults() async throws {
         let web = WKWebView()
         let result = try await web.callAsyncJavaScript("""

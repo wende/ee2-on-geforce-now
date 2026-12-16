@@ -93,6 +93,11 @@ An exclamation mark beside the dollar sign means the keyboard listener or screen
 4. To check copying, hover the item again and press **Control+C**. After **Copied item**, switch to TextEdit and paste
    with **Command+V**. You should see the item name, rarity and modifiers.
 
+For **runes**, look for the **Augment** label in the stat list. EE2 already counts rune bonuses in
+totals such as DPS. Check the separate row only if you want to require that rune modifier in the search.
+For example, **Adds 6 to 10 Cold Damage** shows a minimum of **8** because EE2 searches by average damage.
+Control+C marks the line with `(rune)`.
+
 For **unique items**, EE2 can search by name and base immediately. **Stats ignored** means the current
 search has no stat filters selected. If EE2 hides every roll, the wrapper opens **Hidden** for you.
 Select the rolls you want to compare and set their limits. EE2 may show a combined stat such as total

@@ -139,7 +139,7 @@ final class EE2Window: NSPanel, WKNavigationDelegate {
         })();
         """
 
-    static let paste = """
+    static let paste = #"""
         const input = document.querySelector('#overlay-window textarea[placeholder][rows="1"]');
         const panel = document.getElementById('price-window');
         if (!input || !panel) return 0;
@@ -147,14 +147,74 @@ final class EE2Window: NSPanel, WKNavigationDelegate {
         input.dispatchEvent(new Event('input', { bubbles: true }));
         await Promise.resolve();
         if (!panel.offsetWidth) throw new Error('EE2 did not open the price check');
-        // Without roll ranges, EE2 treats unique stats as fixed. Reveal them
-        // only for an empty list. The Hidden switch replaces the visible list.
-        if (item.split('\\n', 2).includes('Rarity: Unique') &&
-            panel.innerText.includes('No relevant stats were found')) {
-            const hidden = [...panel.querySelectorAll('button')].find(button =>
-                button.textContent.trim() === 'Hidden' && button.querySelector('.fa-toggle-off'));
-            hidden?.click();
-            await Promise.resolve();
+
+        // EE2 1.0.101 folds some runes into DPS, defences or pseudo stats.
+        // Its Vue FiltersBlock still has the parsed sources and real trade IDs.
+        function findFilters(node) {
+            const component = node?.component;
+            if (component?.type?.name === 'FiltersBlock' && component.props?.item?.rawText === item)
+                return component.props;
+            if (component) return findFilters(component.subTree);
+            if (Array.isArray(node?.children)) {
+                for (const child of node.children) {
+                    const match = findFilters(child);
+                    if (match) return match;
+                }
+            }
+        }
+        function restoreRunes(lines) {
+            const block = findFilters(document.getElementById('app')?._vnode);
+            if (!Array.isArray(block?.item?.statsByType) || !Array.isArray(block.stats) ||
+                !Object.isExtensible(block.stats)) return;
+            const key = text => text.replace(/[+-]?(?:\d+(?:\.\d+)?|#)/g, '#').toLowerCase();
+            for (const {type, stat, sources} of block.item.statsByType) {
+                if (type !== 'rune' || !Array.isArray(sources) || !sources.length) continue;
+                const tradeId = stat?.trade?.ids?.rune;
+                if (!Array.isArray(tradeId) || !tradeId.length || stat.trade.option) continue;
+                if (block.stats.some(f => tradeId.some(id => f.tradeId?.includes(id)))) continue;
+                const translation = sources[0].stat?.translation;
+                if (!translation?.string) continue;
+                // EE2 trades damage ranges by their mean. Keep the actual endpoints in the label.
+                const text = lines.find(line => key(line) === key(translation.string)) ?? translation.string;
+                const sign = translation.negate ? -1 : 1;
+                const value = sign * sources.reduce((sum, s) => sum + s.contributes?.value, 0);
+                if (!Number.isFinite(value)) continue;
+                const better = (stat.better ?? 1) * sign;
+                const roll = {
+                    value, default: {min: value, max: value}, dp: !!stat.dp || !Number.isInteger(value),
+                    isNegated: !!translation.negate, tradeInvert: !!stat.trade.inverted !== !!translation.negate,
+                    min: better >= 0 ? value : undefined, max: better <= 0 ? value : undefined
+                };
+                block.stats.push({tag: 'rune', statRef: stat.ref, tradeId, sources, roll, text, disabled: true});
+            }
+        }
+        const runes = Array.from(item.matchAll(/^(.+) \(rune\)$/gm), match => match[1]);
+        const unique = item.split('\n', 2).includes('Rarity: Unique');
+        function updateFilters() {
+            // Without roll ranges, EE2 treats unique stats as fixed. Reveal them
+            // only for an empty list. The Hidden switch replaces the visible list.
+            if (unique && panel.innerText.includes('No relevant stats were found')) {
+                const hidden = [...panel.querySelectorAll('button')].find(button =>
+                    button.textContent.trim() === 'Hidden' && button.querySelector('.fa-toggle-off'));
+                hidden?.click();
+            }
+            if (runes.length) restoreRunes(runes);
+        }
+        // The first paste can arrive before leagues load. Don't delay showing the panel.
+        panel.pendingFilters?.disconnect();
+        if (unique || runes.length) {
+            if (panel.innerText.includes('Loading leagues')) {
+                panel.pendingFilters = new MutationObserver((_, observer) => {
+                    if (panel.innerText.includes('Loading leagues')) return;
+                    observer.disconnect();
+                    delete panel.pendingFilters;
+                    updateFilters();
+                });
+                panel.pendingFilters.observe(panel, {childList: true, subtree: true});
+            } else {
+                updateFilters();
+                await Promise.resolve();
+            }
         }
         if (!panel.dataset.watchingClose) {
             panel.dataset.watchingClose = '1';
@@ -163,7 +223,7 @@ final class EE2Window: NSPanel, WKNavigationDelegate {
             }).observe(panel.parentElement, { attributes: true, attributeFilter: ['style'] });
         }
         return panel.offsetWidth;
-        """
+        """#
 
     // Closing the native panel also disconnects this browser client from EE2.
     func dismiss() {

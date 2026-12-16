@@ -81,6 +81,15 @@ EE2 1.0.101 hides unique stats with no roll bounds. When the English panel repor
 a unique, the wrapper clicks **Hidden** once. That toggle replaces the visible list, so leave it off
 when any filters are already visible. This does not select stats or invent ranges.
 
+EE2 can also combine a rune with other modifiers in a total and omit its individual filter.
+For items with `(rune)` lines, the wrapper looks up the current item's Vue `FiltersBlock` in the
+embedded client. It adds unchecked **Augment** rows for missing numeric rune filters using EE2's
+parsed sources, rolls and trade IDs. Existing filters and totals stay intact. If EE2 changes its Vue
+structure, check `#app._vnode`, `item.statsByType` and `stats` first. The ordinary paste still works
+when the component is absent. A useful check is **Adds 6 to 10 Cold Damage** on a Primal Talisman.
+The label should retain both numbers and selecting it should enable `rune.stat_1037193709` with a minimum
+of 8. On a sceptre, send `Grants Skill:` in a separate section so EE2 can assign the skill a trade ID.
+
 The same EE2 version reads its optional currency overview by looking for the closing braces of a
 nested sparkline. On Standard, an Exalted Orb record with a null price and no sparkline caused it to
 parse two adjacent records as one and discard a valid trade result. The embedded client now excludes
@@ -100,7 +109,7 @@ swift test -c release
 
 It covers shortcut matching, permission states, eligible window titles, synthetic tooltips, real screenshots,
 parsing and both text formats. [EE2ClientTests](../Tests/EE2OnGeForceNOWTests/EE2ClientTests.swift)
-use a detached web view with local data to test unique filters and incomplete price records.
+use a detached web view with local data to test rune and unique filters and incomplete price records.
 Two system tests are opt-in. To test EE2, start it in English on a Mac
 with a graphical session, then run
 
