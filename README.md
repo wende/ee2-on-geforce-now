@@ -25,7 +25,7 @@ EE2's own price checker over the stream, including in fullscreen. EE2 handles le
    cd "$HOME/Downloads/EE2-OCR"
    ```
 
-   To clone the private repository with an authorized GitHub account instead, run
+   To clone the repository instead, run
 
    ```sh
    git clone https://github.com/wende/ee2-on-geforce-now.git
