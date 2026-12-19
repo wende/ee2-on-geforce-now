@@ -111,6 +111,7 @@ mana. Control+C gives you the individual lines from the tooltip.
 | The shortcut time changed but nothing appeared | Run **Test Screen Recording…**. If it works, check the frontmost stream title for “GeForce NOW” and either “Path of Exile 2” or “Path of Exile II”. The launcher alone won't trigger a check. |
 | Screen Recording blocked | Follow [Restore access after a rebuild](#restore-access-after-a-rebuild), even if the switch is on. |
 | Copy works but the panel won't open | Start or restart EE2, wait for it to finish loading and try **Open in Browser** in EE2. The wrapper uses that local interface. No extra EE2 hotkey is required. |
+| EE2 keeps returning to Standard | Update the wrapper to 0.2.3 or later. In the EE2 panel, click the cog, select your league under **Price check** and click **Save**. The wrapper saves EE2's settings when the panel closes. A league chosen in the panel's trade filters applies only to the current search. |
 | Trade site request failed with a JSON parse error | Update the wrapper to 0.2.1 or later. It skips incomplete currency estimates that can break listing display in EE2 1.0.101. If the error persists, check the selected league and try **Retry**. |
 | Unrecognized item or incorrect rolls | Wait for the stream to sharpen and keep the tooltip visible. Compare the copied text with the tooltip. OCR can miss digits, especially on compressed frames. |
 | Missing OCR dictionary | Run the install script and open the installed `.app`. Running the Swift executable directly skips the bundled dictionary. |

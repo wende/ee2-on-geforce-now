@@ -6,6 +6,47 @@ import PoECore
 @testable import EE2OnGeForceNOW
 
 final class EE2WindowTests: XCTestCase {
+    /// Opt in with EE2 running. Loads its real browser client without a window and drops
+    /// the save message, so EE2's config stays unchanged.
+    @MainActor
+    func testClientSavesSettingsAndListsPermanentLeaguesFirst() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["POE_EE2_LIVE"] == "1")
+        let pid = try XCTUnwrap(EE2Window.client?.processIdentifier, "Launch Exiled Exchange 2 first")
+        let config = EE2Window.configuration()
+        config.userContentController.addUserScript(WKUserScript(source: """
+            window.savedSettings = [];
+            const send = WebSocket.prototype.send;
+            WebSocket.prototype.send = function (data) {
+                const event = JSON.parse(data);
+                if (event.name !== 'CLIENT->MAIN::save-config') return send.call(this, data);
+                window.savedSettings.push(JSON.parse(event.payload.contents));
+            };
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 460, height: 800), configuration: config)
+        web.load(URLRequest(url: try EE2Window.localClient(pid: pid)))
+        let deadline = ContinuousClock.now + .seconds(15)
+        var ready = false
+        while !ready, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+            ready = try await web.evaluateJavaScript(
+                "!!document.querySelector('#overlay-window textarea[placeholder][rows=\"1\"]')") as? Bool == true
+        }
+        XCTAssertTrue(ready, "EE2's browser client didn't load")
+        let result = try await web.callAsyncJavaScript("""
+            const response = await fetch('/proxy/www.pathofexile.com/api/trade2/data/leagues');
+            const leagues = (await response.json()).result.map(league => league.id);
+            const before = window.savedSettings.length;
+            \(EE2Window.saveSettings)
+            return [leagues.slice(0, 2).join(), before, window.savedSettings.length,
+                    typeof window.savedSettings[0]?.leagueId];
+            """, arguments: [:], contentWorld: .page) as? [Any]
+        XCTAssertEqual(result?[0] as? String, "Standard,Hardcore")
+        // EE2 doesn't save on its own while the page keeps focus.
+        XCTAssertEqual((result?[1] as? NSNumber)?.intValue, 0)
+        XCTAssertEqual((result?[2] as? NSNumber)?.intValue, 1)
+        XCTAssertEqual(result?[3] as? String, "string")
+    }
+
     /// Opt in with EE2 running in English. Exercises its real browser client over loopback.
     @MainActor
     func testFloatingWindow() async throws {

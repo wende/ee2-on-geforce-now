@@ -76,6 +76,9 @@ three details that can change between versions.
    `#overlay-window textarea[placeholder][rows="1"]` and dispatch a bubbling `input` event.
 3. Read the width of `#price-window` to size the native panel. A mutation observer reports when EE2 closes
    its price window. Dismissing the native panel releases the web view and its connection.
+4. EE2 saves settings changed in a browser client, such as the league, only when that page receives `blur`.
+   The native panel closes without blurring it. Before releasing a panel that was visible, the wrapper dispatches
+   `blur` and waits until EE2's WebSocket has sent `CLIENT->MAIN::save-config`.
 
 EE2 1.0.101 hides unique stats with no roll bounds. When the English panel reports an empty list for
 a unique, the wrapper clicks **Hidden** once. That toggle replaces the visible list, so leave it off
@@ -96,6 +99,11 @@ parse two adjacent records as one and discard a valid trade result. The embedded
 incomplete rows from its own `overviewData.json` response. Trade search, listing responses and EE2's
 installed files are untouched. Recheck this workaround when upgrading EE2.
 
+When the saved league is missing or has ended, EE2 1.0.101 picks the third entry from
+`/api/trade2/data/leagues`. It expects Standard and Hardcore first, but GGG now lists the challenge league
+first, so EE2 picked Standard. The embedded client moves Standard and Hardcore to the front of that response.
+Upstream still had this fallback in 1.0.104.
+
 If copying works but the panel fails, check EE2's local client and these selectors first. Use the live test
 below after updating EE2 or changing the advanced item format.
 
@@ -109,7 +117,8 @@ swift test -c release
 
 It covers shortcut matching, permission states, eligible window titles, synthetic tooltips, real screenshots,
 parsing and both text formats. [EE2ClientTests](../Tests/EE2OnGeForceNOWTests/EE2ClientTests.swift)
-use a detached web view with local data to test rune and unique filters and incomplete price records.
+use a detached web view with local data to test rune and unique filters, incomplete price records, league order
+and settings saves.
 Two system tests are opt-in. To test EE2, start it in English on a Mac
 with a graphical session, then run
 
@@ -119,7 +128,9 @@ POE_EE2_LIVE=1 swift test -c release --filter EE2WindowTests
 
 The [integration test](../Tests/EE2OnGeForceNOWTests/EE2WindowTests.swift) briefly displays the real EE2 panel.
 It checks a ring and then gloves, the panel's fullscreen settings, clipboard preservation and dismissal after
-simulated focus loss. Avoid changing the clipboard during the test.
+simulated focus loss. Closing the panel saves EE2's current settings. Avoid changing the clipboard during the test.
+A second test loads EE2's client without a window. It checks the league order and that EE2 sends its settings
+when asked, dropping that message so EE2's config stays unchanged.
 
 The [keyboard test](../Tests/EE2OnGeForceNOWTests/ShortcutTests.swift) requires the test runner to have
 Input Monitoring access. It checks the enabled tap location and key-down/up mask using WindowServer, first

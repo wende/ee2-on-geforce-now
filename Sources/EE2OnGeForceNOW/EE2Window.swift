@@ -57,10 +57,7 @@ final class EE2Window: NSPanel, WKNavigationDelegate {
         let url = try await Task.detached(priority: .userInitiated) { try Self.localClient(pid: pid) }.value
         try Task.checkCancellation()
         guard Self.client?.processIdentifier == pid else { throw WindowError.unavailable }
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        config.userContentController.addUserScript(WKUserScript(
-            source: Self.priceFeed, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let config = Self.configuration()
         config.userContentController.add(CloseHandler(self), name: "priceClosed")
         let view = FirstMouseWebView(frame: contentLayoutRect, configuration: config)
         view.navigationDelegate = self
@@ -110,6 +107,16 @@ final class EE2Window: NSPanel, WKNavigationDelegate {
         throw WindowError.notReady
     }
 
+    static func configuration() -> WKWebViewConfiguration {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        for source in [priceFeed, leagueOrder, settingsSync] {
+            config.userContentController.addUserScript(WKUserScript(
+                source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        return config
+    }
+
     // EE2 1.0.101 looks for "}}" to end each price record. If the optional
     // sparkline is missing it parses two rows as one, losing even valid listings.
     // Only filter incomplete overview rows. The trade API responses pass through.
@@ -138,6 +145,51 @@ final class EE2Window: NSPanel, WKNavigationDelegate {
             };
         })();
         """
+
+    // When the saved league is missing or has ended, EE2 1.0.101 picks the third trade
+    // league, expecting Standard and Hardcore first. GGG now lists the challenge league
+    // first, so EE2 picked Standard. List the permanent leagues first again.
+    static let leagueOrder = """
+        (() => {
+            const fetch = window.fetch.bind(window);
+            const permanent = ['Standard', 'Hardcore'];
+            window.fetch = async (...args) => {
+                const response = await fetch(...args);
+                const path = args[0];
+                if (!response.ok || typeof path !== 'string' || !path.startsWith('/proxy/') ||
+                    !path.endsWith('/api/trade2/data/leagues')) return response;
+                const data = await response.clone().json().catch(() => null);
+                if (!Array.isArray(data?.result)) return response;
+                const sorted = [...permanent.flatMap(id => data.result.filter(league => league?.id === id)),
+                                ...data.result.filter(league => !permanent.includes(league?.id))];
+                if (sorted.every((league, i) => league === data.result[i])) return response;
+                return Response.json({...data, result: sorted});
+            };
+        })();
+        """
+
+    // EE2 saves settings changed in this client, such as the league, only when the page
+    // loses focus. The native panel closes without blurring it. Let EE2 save, then wait
+    // until its socket has sent the message.
+    static let settingsSync = """
+        (() => {
+            const sockets = new Set();
+            const send = WebSocket.prototype.send;
+            WebSocket.prototype.send = function (...args) {
+                sockets.add(this);
+                return send.apply(this, args);
+            };
+            const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+            window.ee2SaveSettings = async () => {
+                window.dispatchEvent(new Event('blur'));
+                await pause(0);
+                for (let i = 0; i < 50 && [...sockets].some(socket =>
+                    socket.readyState === WebSocket.OPEN && socket.bufferedAmount > 0); i++) await pause(10);
+            };
+        })();
+        """
+
+    static let saveSettings = "await window.ee2SaveSettings?.();"
 
     static let paste = #"""
         const input = document.querySelector('#overlay-window textarea[placeholder][rows="1"]');
@@ -229,14 +281,24 @@ final class EE2Window: NSPanel, WKNavigationDelegate {
     func dismiss() {
         watch?.invalidate()
         watch = nil
+        if let web { Self.release(web, save: isVisible) }
         orderOut(nil)
-        web?.stopLoading()
-        web?.navigationDelegate = nil
         contentView = nil
         web = nil
         ownerPID = nil
         endpoint = nil
         failure = nil
+    }
+
+    /// Settings can only change in a panel the player has seen. Keep that view alive
+    /// until EE2 has saved them.
+    private static func release(_ view: WKWebView, save: Bool) {
+        view.navigationDelegate = nil
+        guard save else { view.stopLoading(); return }
+        Task {
+            _ = try? await view.callAsyncJavaScript(saveSettings, contentWorld: .page)
+            view.stopLoading()
+        }
     }
 
     override func close() {

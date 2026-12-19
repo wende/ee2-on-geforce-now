@@ -98,6 +98,63 @@ final class EE2ClientTests: XCTestCase {
         XCTAssertEqual(result as? [Bool], [true, true, true, true, true])
     }
 
+    func testMissingLeagueFallsBackToTheChallengeLeague() async throws {
+        let web = WKWebView()
+        let result = try await web.callAsyncJavaScript("""
+            const leagues = '/proxy/www.pathofexile.com/api/trade2/data/leagues';
+            const ids = ['Conquerors of Wraeclast', 'HC Conquerors of Wraeclast', 'Standard', 'Hardcore'];
+            const current = ids.map(id => ({id, realm: 'poe2', text: id}));
+            let reply = Response.json({result: current});
+            window.fetch = async () => reply;
+            \(EE2Window.leagueOrder)
+            const sorted = (await (await fetch(leagues)).json()).result.map(league => league.id);
+            // EE2 1.0.101 replaces a missing or ended league with this one.
+            const fallback = sorted.length > 2 ? sorted[2] : sorted[0];
+            const answer = [sorted.join() === 'Standard,Hardcore,Conquerors of Wraeclast,HC Conquerors of Wraeclast',
+                            fallback === 'Conquerors of Wraeclast'];
+            reply = Response.json({result: [current[2], current[3], current[0]]});
+            answer.push(await fetch(leagues) === reply);
+            reply = Response.json({result: current});
+            answer.push(await fetch('/proxy/www.pathofexile.com/api/trade2/data/stats') === reply);
+            reply = new Response('blocked', {status: 403});
+            answer.push(await fetch(leagues) === reply);
+            return answer;
+            """, arguments: [:], contentWorld: .page)
+        XCTAssertEqual(result as? [Bool], [true, true, true, true, true])
+    }
+
+    func testSavingSettingsWaitsUntilEE2SendsThem() async throws {
+        let web = WKWebView()
+        let result = try await web.callAsyncJavaScript("""
+            const sent = [];
+            let timers = 0;
+            const timer = window.setTimeout;
+            window.setTimeout = (task, ms) => { timers++; return timer(task, ms); };
+            WebSocket.prototype.send = function (data) {
+                sent.push(data);
+                this.pending = 1;
+                if (this.readyState === WebSocket.OPEN) timer(() => { this.pending = 0; }, 30);
+            };
+            \(EE2Window.settingsSync)
+            const socket = state => Object.create(WebSocket.prototype, {
+                readyState: {value: state}, pending: {value: 0, writable: true},
+                bufferedAmount: {get() { return this.pending; }}});
+            const open = socket(WebSocket.OPEN), closed = socket(WebSocket.CLOSED);
+            let target = open;
+            // EE2 saves in Vue's next tick after the window blurs.
+            window.addEventListener('blur', () => Promise.resolve().then(() => target.send('save-config')));
+            \(EE2Window.saveSettings)
+            const answer = [sent.length === 1, open.bufferedAmount === 0, timers > 1];
+            // A closed socket never sends its buffer. Don't wait for it.
+            target = closed;
+            timers = 0;
+            \(EE2Window.saveSettings)
+            answer.push(sent.length === 2, closed.bufferedAmount === 1, timers === 1);
+            return answer;
+            """, arguments: [:], contentWorld: .page)
+        XCTAssertEqual(result as? [Bool], Array(repeating: true, count: 6))
+    }
+
     func testOnlyRevealHiddenFiltersForEmptyUniqueList() async throws {
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 460, height: 800))
         let result = try await web.callAsyncJavaScript("""
